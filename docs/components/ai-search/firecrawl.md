@@ -1,13 +1,12 @@
-# Firecrawl (legacy stack — superseded)
+# Firecrawl (legacy stack — decommissioned)
 
-> **Superseded as of 2026-09-05.** The stack described in this document (`firecrawl-simple`,
-> image `trieve/firecrawl`) is **no longer the active Firecrawl** in the request path. All
-> documented consumers have been cut over to a newer, upstream-based Firecrawl deployment.
-> The legacy stack described below is not yet decommissioned: its containers still exist in
-> the `crawler` stack (alongside Crawl4AI), but were found stopped on 2026-10-27 and receive no
-> live traffic. Treat the
-> content below as historical/reference material for the legacy stack, not as current
-> architecture. See [firecrawl-v2.md](firecrawl-v2.md) for the current deployment.
+> **Decommissioned 2026-11-29.** The stack described in this document (`firecrawl-simple`,
+> image `trieve/firecrawl`) was superseded on 2026-09-05, when all documented consumers were cut
+> over to a newer, upstream-based Firecrawl deployment, and was removed on 2026-11-29. Its
+> containers are gone from the `crawler` stack (Crawl4AI is the only container left there) and
+> its host port 3002 is free. Treat the content below as a historical record of the legacy
+> stack, not as current architecture. See [firecrawl-v2.md](firecrawl-v2.md) for the current
+> deployment.
 
 Firecrawl v0.0.46 (legacy `firecrawl-simple` stack) — web scraping and content extraction service formerly used by searxng-mcp to fetch and clean page content from search results. Deployed as a 4-container stack with an isolated internal network.
 

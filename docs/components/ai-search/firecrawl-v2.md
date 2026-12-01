@@ -1,7 +1,7 @@
 # Firecrawl v2 (upstream, current)
 
 Self-hosted upstream `firecrawl/firecrawl` — web scraping and content extraction, replacing
-the [legacy `firecrawl-simple` stack](firecrawl.md), which is no longer in the request path.
+the [legacy `firecrawl-simple` stack](firecrawl.md), which was decommissioned on 2026-11-29.
 Deployed as a second, parallel stack so the new backend could be built and measured against
 before cutover; all three original consumers (a search-pipeline MCP, a job-enrichment MCP,
 and a chat app's web-search tool) now point at it.
@@ -107,7 +107,7 @@ for how each reaches it.
 
 ## Related Docs
 
-- [firecrawl.md](firecrawl.md) — the legacy stack this replaces (still running, not yet
-  decommissioned pending a bake-window measurement)
+- [firecrawl.md](firecrawl.md) — the legacy stack this replaced (decommissioned
+  2026-11-29)
 - [crawl4ai.md](crawl4ai.md) — the other scraping tier this pipeline falls back to
 - [searxng-mcp.md](searxng-mcp.md) — the search-pipeline consumer and its version-flag pairing rule

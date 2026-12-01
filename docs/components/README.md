@@ -51,8 +51,8 @@ Each doc covers: what the service is, where it runs, configuration, dependencies
 | [`open-webui.md`](ai-search/open-webui.md) | Multi-model chat UI |
 | [`searxng.md`](ai-search/searxng.md) | Private meta-search engine |
 | [`searxng-mcp.md`](ai-search/searxng-mcp.md) | Web search + fetch cascade MCP server |
-| [`firecrawl.md`](ai-search/firecrawl.md) | JS-rendered web extraction, legacy `firecrawl-simple` stack (superseded) |
-| [`firecrawl-v2.md`](ai-search/firecrawl-v2.md) | Upstream Firecrawl, the current extraction backend (replaces the legacy stack above) |
+| [`firecrawl.md`](ai-search/firecrawl.md) | JS-rendered web extraction, legacy `firecrawl-simple` stack (decommissioned 2026-11-29) |
+| [`firecrawl-v2.md`](ai-search/firecrawl-v2.md) | Upstream Firecrawl, the current extraction backend (replaced the legacy stack above) |
 | [`byparr.md`](ai-search/byparr.md) | Challenge-solving headless browser, searxng-mcp's solver tier |
 | [`crawl4ai.md`](ai-search/crawl4ai.md) | Web crawling |
 | [`reranker.md`](ai-search/reranker.md) | ML result reranking |
