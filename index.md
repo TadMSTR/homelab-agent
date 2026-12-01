@@ -20,7 +20,7 @@ homelab-agent/
 │   │   ├── apps/                # Nextcloud, Vikunja, tools stack, parked Plane (8)
 │   │   ├── mcp-servers/         # system-ops, githost, dockhand, pm2, vikunja (12)
 │   │   ├── cicd/                # Woodpecker, Renovate, PatchMon, CloudCLI (7)
-│   │   └── platform/            # Deploys, doc health, disk probes, drift detection (11)
+│   │   └── platform/            # Deploys, doc health, disk probes, drift detection (12)
 │   ├── operations/              # Runbooks and operational procedures
 │   └── diagrams/                # Architecture diagrams
 ├── docker/                      # Docker Compose stacks + .env.example templates
@@ -82,7 +82,7 @@ homelab-agent/
 | `docs/components/ai-search/llm-providers.md` | Which LLM each memory/search consumer actually calls — single source of truth, kept separate so it can't drift out of sync with per-service docs |
 | `docs/components/ai-search/open-webui.md` | Multi-model chat UI |
 | `docs/components/ai-search/searxng.md` | Private meta-search |
-| `docs/components/ai-search/firecrawl.md` | Web extraction — legacy stack, superseded by firecrawl-v2 |
+| `docs/components/ai-search/firecrawl.md` | Web extraction — legacy stack, decommissioned 2026-11-29 (replaced by firecrawl-v2) |
 | `docs/components/ai-search/firecrawl-v2.md` | Upstream Firecrawl v2 — current web extraction backend |
 | `docs/components/ai-search/crawl4ai.md` | Web crawling |
 | `docs/components/ai-search/reranker.md` | ML reranking |
@@ -221,6 +221,7 @@ homelab-agent/
 | `docs/components/platform/git-drift-alert.md` | Uncommitted git drift alerting |
 | `docs/components/platform/git-remote-cred-check.md` | Plaintext credentials in git remote URLs |
 | `docs/components/platform/forge-scanners.md` | osv-scanner offline DB refresh (daily root cron) for the security prescan |
+| `docs/components/platform/programme-graph.md` | Cross-programme dependency graph over ledgers, task queue and component registry; gates part readiness |
 | `docs/components/memory/memory-compact-qc.md` | Weekly QC on `memsearch compact` output — failing nightly since the 2026-09-17 memsearch retirement, pending retirement itself in `scribe-qc-monitoring-2026-09` part 2 |
 | `docs/components/plugin-drift-sentinel.md` | Claude Code plugin marketplace drift detection |
 | `docs/components/dep-update-check.md` | Dependency update scanner |
