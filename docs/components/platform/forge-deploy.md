@@ -1,6 +1,6 @@
 # forge-deploy
 
-**Last updated: 2026-11-16 (forge-deploy 0.2.1)**
+**Last updated: 2026-11-30 (forge-deploy 0.4.0)**
 
 The one entry point for deploying anything on the host. Before it, each service type had its
 own deploy habit: `venv-deploy.sh` for Python venvs, `git pull` plus a PM2 restart for script
@@ -13,7 +13,14 @@ event on the agent bus.
 
 It shipped in two parts of the `deploy-standard-2026-11` programme: the core and the first
 adapters in 0.1.0 (2026-11-10), and an adapter plus a descriptor for every running service in
-0.2.0 (2026-11-13). 0.2.1 is a fix release.
+0.2.0 (2026-11-13). 0.2.1 is a fix release. 0.3.0 (2026-11-29) lets a uv-built service's first
+deploy infer where its range starts, and reads merge commits against their first parent. 0.3.1 makes
+the `observability` adapter re-run the health probe for up to 90 s after restarting a container,
+since a container with no healthcheck (Grafana) was being probed before it was listening. 0.4.0 fixes compose rollback of digest-pinned images, waits out container
+healthchecks, splits root `--verify` per broker and adds the optional `restart_paths` descriptor
+field. Later parts of the programme moved the script, skills and Docker stacks trees onto
+deploy-only clones and put every compose project behind `forge-deploy`
+([Deploy-only clones](#deploy-only-clones)).
 
 ## Usage
 
@@ -53,7 +60,9 @@ The first check that fails decides the exit code.
 4. **Adapter pre-check** (3): a dirty checkout, the wrong branch, a venv built by the wrong tool.
 5. **Position.** If the target is already *ahead* of `--sha`, something deployed outside
    forge-deploy. That is a gap, and the target is never reset.
-6. **Audit cleared** over every commit the deploy adds (12).
+6. **Audit cleared** over every commit the deploy adds (12). Since 0.3.0 a commit's paths are
+   read against its first parent only. Before that, a merge's diff was read against every
+   parent, so a PR branch's paths could refuse a merge that touched no deployed path.
 7. **Approved row** (13).
 8. **Rollback point** recorded before anything changes (3 if it can't be).
 9. **Apply, restart, health probe.** On failure: roll back, restart, probe again.
@@ -77,7 +86,7 @@ gap, and nothing is rolled back, because a rollback would undo commits that were
 | 11 | Refused: CI failed |
 | 12 | Refused: audit not cleared for every commit in the range |
 | 13 | Refused: not an approved Deploy row |
-| 20 | Needs operator: the exact root command is printed; run it, then `--verify` |
+| 20 | Needs operator: the exact command is printed; run it, then `--verify`. Since 0.4.0, `--json` says which kind: `needs: install` (run the printed root command) or `needs: restart` (only process restarts are missing) |
 | 21 | Rollback failed; service state unknown |
 | 75 | CI still pending at the ceiling. Re-run later; never treated as green |
 
@@ -95,26 +104,73 @@ refuses if its target moves mid-deploy. Rollback points are pruned to a retentio
 | `venv-pip` | A pip-built service venv | Wraps [venv-deploy](../venv-deploy.md); any non-zero exit counts as changed and is rolled back |
 | `venv-uv` | A uv-built service | `releases/<sha>` built from the lockfile, probed, then a `current` symlink switch |
 | `node-release` | A Node service | Same release-directory pattern as `venv-uv` |
-| `compose` | One Docker Compose project | Fast-forwards a deploy-only stacks clone, then `pull`, `build`, `up -d --pull never`. Rollback re-tags each service onto its recorded image id |
+| `compose` | One Docker Compose project | Fast-forwards a deploy-only stacks clone, then `pull`, `build`, `up -d --pull never`. Rollback re-tags each tag-only image onto its recorded id; a digest-pinned image (`name:tag@sha256:…`) can't be re-tagged, so since 0.4.0 it must already resolve locally to the recorded id, or the rollback fails (21) naming the service. A rollback never pulls. After `up`, in apply and rollback, it waits up to about 90 s while any container's healthcheck is still `starting`, then the descriptor's probe decides. A failed docker call is reported by command and exit code only: compose's own error text, which can quote `.env` values, is never repeated |
 | `cron` | The user crontab | Installs the tracked crontab file as the whole table; rollback is the saved table |
 | `configs` | Config mirrors under the app-data root | File-level copy with a rollback snapshot |
-| `observability` | Monitoring configs (Prometheus, Alloy, Telegraf, Grafana) | Signals each changed container to reload and confirms it; Grafana, which has no provisioning reload, is restarted. File-level rollback point: the TSDB is never copied |
-| `root-scripts`, `root-manifests` | Root-owned scripts and agent manifests | Stops at 20 with the `sudo` command for the operator; `--verify` then checks the installed copies byte for byte against `--sha` |
+| `observability` | Monitoring configs (Prometheus, Alloy, Telegraf, Grafana) | Signals each changed container to reload and confirms it; Grafana, which has no provisioning reload, is restarted, and since 0.3.1 its probe is retried for up to 90 s after the restart. File-level rollback point: the TSDB is never copied |
+| `root-scripts`, `root-manifests` | Root-owned scripts and agent manifests | Stops at 20 with the `sudo` command for the operator; `--verify` then checks the installed copies byte for byte against `--sha`. For manifests, each broker process must also have restarted since the files *it* reads changed (per process since 0.4.0); processes still waiting are listed as a restart, with no install command |
 | `root-venv` | Root-owned venvs (the scoped-mcp brokers) | Stops at 20; a root installer builds a hash-pinned venv from the commit's `uv.lock` and keeps 3 previous venvs |
 
 The release-directory adapters (`venv-uv`, `node-release`) never touch the running release
 until the new one has passed its probe, so a failed build leaves `current` where it was.
 
+**First deploy of a uv-built service (0.3.0).** The range check needs a deployed commit. A
+`venv-uv` service with no `current` release, no deploy record and no install stamp used to have
+none, so its first deploy was a gap, `--no-build` included. It now reads the running version (from
+the installed venv, or from `pyproject.toml` at a checkout's HEAD) and walks the default branch for
+the oldest first-parent commit carrying it. The base is then set before that arrival: for a merge,
+the merged branch's fork point; for a squash, one version back. The source must predate every
+process in the restart set, since a process runs what it loaded at start. An editable install, a
+version on no commit, or a walk past 5000 commits is a gap, never a fall back to the tip. The
+inference errs early: an earlier base only adds commits to the range check. A recorded release,
+deploy record or stamp still wins.
+
+**Permissions.** `forge-deploy` sets `umask 022` before any adapter runs, so builds and installs
+are world-readable whatever the caller's shell umask; a deploy from a restrictive-umask shell once
+left a service unable to read its own package. Mode gates check the result and never chmod: the
+`venv-pip` installer checks the service's package and dist-info after install and refuses before
+any restart, and the release-directory adapters check the whole new release before the probe,
+removing it if anything isn't world-readable.
+
 ## Service descriptors
 
-Every running service has a descriptor: 61 of them in the scripts repo's `services/`, covering
+Every running service has a descriptor: 62 of them in the scripts repo's `services/`, covering
 every compose project, PM2 service, venv, cron table and config mirror. Each records the
 adapter, the source repo and checkout, the restart set, the health probe and the docs the
 service owns.
 
+`restart_paths` (0.4.0, optional) maps a restart-set process to globs relative to the checkout.
+That process restarts, or is asked of the operator, only when the deploy range changes a matching
+file; a process without an entry restarts on any change. A restart an earlier deploy asked for and
+nobody verified stays asked for. It applies to `repo-tree`, `configs`, `compose`, `cron` and
+`observability` only. A script-tree deploy that doesn't touch a long-running service's launcher no
+longer asks the operator to restart it.
+
 `service-descriptor.py --coverage` checks the other direction: every PM2 process, crontab line,
 system cron file and running compose project must have a descriptor. It runs daily as a cron job.
 An uncovered crontab line is reported by hash, never by its text.
+
+## Deploy-only clones
+
+The script tree, the skills tree and the Docker stacks tree used to run straight from the clones
+agents branch and commit in. A checked-out branch, an in-place commit or a hand `git pull` changed
+production without passing the gate. Parts 4 and 5 of the programme (2026-11-28 and 29) split
+each into two clones:
+
+- a **deploy-only clone** that the services run from and only `forge-deploy` should move;
+- a **working clone** where agents edit, branch and open PRs. Nothing runs from it.
+
+The script and skills deploy clones moved to a separate deploy directory, and a cutover tool
+repointed their consumers (symlinks, PM2 processes, cron lines). For the stacks the deployed tree
+kept its path, because every running container's compose labels name it, and a new working clone
+was added instead. Every compose project, the reverse proxy, SSO and secrets-store stacks
+included, now deploys through `forge-deploy`; no hand path is left for any stack. The container
+manager UI's bind of the stacks tree became read-only, so it can't save a compose file there.
+
+A pull in a working clone now deploys nothing: a change goes live through a build's Deploy row,
+or the operator's `--no-build`. The workspace policy's edit hook refuses edits in the deploy
+clones, and plan-lint flags a Deploy row that pulls one. Shell commands are not gated, so this
+closes the accidental path, not a same-user write.
 
 ## `--no-build`: the operator's escape hatch
 
