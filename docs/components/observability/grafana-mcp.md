@@ -46,6 +46,7 @@ security_opt:
 command:
   - --transport=streamable-http
   - --allowed-hosts=localhost:8014,127.0.0.1:8014,[::1]:8014
+  - --disable-loki           # Loki reads go through loki-mcp
 ports:
   - "127.0.0.1:8014:8000"   # localhost-only; not on LAN
 environment:
@@ -110,15 +111,22 @@ v2.0.2 groups tools into categories, enabled with `--enabled-tools` and switched
 `folder`, `oncall`, `asserts`, `pyroscope`, `navigation`, `tempo`, `annotations`,
 `rendering`, `snapshot`, `plugin`, `api`, `config`, `provisioning`, `docs`, `user`
 
-Forge runs the default set. After the 2.0.2 upgrade the server listed 79 tools through
-scoped-mcp. Per-tool names and parameters change
+Forge runs the default set minus `loki`: the server is started with `--disable-loki`,
+because [loki-mcp](loki-mcp.md) provides Loki access to the same agents. With it,
+grafana-mcp's Loki query tools are gone; one remaining tool name still contains "loki",
+`suggest_loki_alloy_label_config`, which generates Alloy config snippets and reads nothing
+from Loki. `--disable-loki` steers agents to loki-mcp but is not a control:
+`grafana_api_request` can still reach Loki through Grafana's datasource proxy (see
+`--disable-api` below). After the 2.0.2 upgrade, before `--disable-loki`, the server listed
+79 tools through scoped-mcp. Per-tool names and parameters change
 between releases; check `docker run --rm --entrypoint /app/mcp-grafana
 grafana/mcp-grafana:<tag> --help` and the upstream README for the pinned tag rather than
 relying on a list here.
 
-Flags worth knowing for tightening the surface: `--disable-write` (drops create/update
-tools), `--disable-api` (drops the raw datasource proxy), and `--loki-enforced-matchers`
-(restricts readable Loki streams; requires `--disable-api` to be effective).
+Flags worth knowing for tightening the surface: `--disable-loki` (drops the Loki tool
+category; in use on forge), `--disable-write` (drops create/update tools), `--disable-api`
+(drops the raw datasource proxy), and `--loki-enforced-matchers` (restricts readable Loki
+streams; requires `--disable-api` to be effective).
 
 ## Runtime User
 

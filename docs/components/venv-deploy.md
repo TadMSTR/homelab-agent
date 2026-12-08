@@ -98,14 +98,12 @@ mitigation for agent-writable code paths.
 | `task-dispatcher` | `/opt/venvs/task-dispatcher` | none (cron) | — |
 | `scribe` | `/opt/venvs/scribe` | none (cron) | `telemetry` |
 | `scoped-mcp` | `/opt/venvs/scoped-mcp` | `scoped-mcp-<agent>`, nine brokers | — |
-| `loki-mcp` | `/opt/venvs/loki-mcp` | none (stdio child of the scoped-mcp brokers) | — |
 
 `--list` prints the live table; check it rather than this one before a deploy.
 
 **An empty PM2 field means "deploy with `--no-restart`."** `forge-config-mcp` is supervised
 by systemd (restart it with `systemctl`). `task-dispatcher` and `scribe` are batch CLIs that
-cron runs, so the next tick picks up the new venv. `loki-mcp` is a stdio child of the
-scoped-mcp brokers that declare it, so only a broker restart replaces the running copy.
+cron runs, so the next tick picks up the new venv.
 
 **Extras** are an optional last field of a registration, comma-separated, without brackets
 (`telemetry`, not `[telemetry]`). The script installs them with the dependencies, then
@@ -117,7 +115,9 @@ extra doesn't fail a deploy; it produces a clean, successful, silent one.
 a comment, and its venv and PM2 process are removed (see
 [datastore-mcp.md](mcp-servers/datastore-mcp.md)). `nextcloud-mcp` was registered here until it
 was retired on 2026-10-28; its registration, venv and PM2 process are removed (see
-[nextcloud-mcp.md](nextcloud-mcp.md)).
+[nextcloud-mcp.md](nextcloud-mcp.md)). `loki-mcp` left this script in v0.3.0: it now deploys
+as a container in the observability stack, and its venv and launcher are removed (see
+[loki-mcp.md](observability/loki-mcp.md)).
 
 **This script no longer deploys `scoped-mcp`.** Its venv is now `root:root`, so an agent
 can't write it. Each release ships with a reviewed root deploy script that the operator runs
