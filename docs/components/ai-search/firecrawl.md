@@ -49,7 +49,7 @@ This describes how the legacy stack was used before the 2026-09-05 cutover. sear
 called firecrawl-api to extract clean text from URLs returned by SearXNG:
 
 ```
-http://firecrawl-api:3002/v1/scrape  # gitleaks:allow
+http://firecrawl-api:3002/v1/scrape
 ```
 
 No API key header required (auth disabled). Response is markdown-formatted page content.

@@ -16,6 +16,7 @@ Background jobs that watch for drift, resource exhaustion, and documentation sta
 | [programme-graph.md](programme-graph.md) | Cross-programme dependency graph over every ledger, the queue and the component registry → `graph.md` + research-room digest; skills gate on `--ready` / `--unblocked-by` / `--ticket` | Daily |
 | [git-drift-alert.md](git-drift-alert.md) | Uncommitted git change alerting | Every 6 hours |
 | [git-remote-cred-check.md](git-remote-cred-check.md) | Embedded-credential leak scan on git remotes | Daily |
+| [code-review.md](code-review.md) | Code-review baseline: nightly security-agent review sweep + morning dead-man, findings ledger, weekly digest, re-review of redeployed units | Nightly / Daily / Weekly |
 | [forge-scanners.md](forge-scanners.md) | osv-scanner offline DB refresh for the security prescan (root system cron, no alert) | Daily |
 
 ## Alert Flow
