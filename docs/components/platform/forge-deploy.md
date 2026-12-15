@@ -1,6 +1,6 @@
 # forge-deploy
 
-**Last updated: 2026-11-30 (forge-deploy 0.4.0)**
+**Last updated: 2026-12-15 (forge-deploy 0.4.2)**
 
 The one entry point for deploying anything on the host. Before it, each service type had its
 own deploy habit: `venv-deploy.sh` for Python venvs, `git pull` plus a PM2 restart for script
@@ -18,9 +18,12 @@ deploy infer where its range starts, and reads merge commits against their first
 the `observability` adapter re-run the health probe for up to 90 s after restarting a container,
 since a container with no healthcheck (Grafana) was being probed before it was listening. 0.4.0 fixes compose rollback of digest-pinned images, waits out container
 healthchecks, splits root `--verify` per broker and adds the optional `restart_paths` descriptor
-field. Later parts of the programme moved the script, skills and Docker stacks trees onto
-deploy-only clones and put every compose project behind `forge-deploy`
-([Deploy-only clones](#deploy-only-clones)).
+field. 0.4.1 (2026-12-01) lets a `configs` service reload its server after the health probe
+([below](#configs-reload-041)). 0.4.2 (2026-12-10) makes `venv-uv` find `uv` when it isn't on
+`PATH` ([below](#finding-uv-042)). Later parts of the programme moved the script, skills and
+Docker stacks trees onto deploy-only clones and put every compose project behind `forge-deploy`
+([Deploy-only clones](#deploy-only-clones)). Part 6a (2026-12-10) put the first uv-built Python
+services onto `venv-uv` releases.
 
 ## Usage
 
@@ -106,7 +109,7 @@ refuses if its target moves mid-deploy. Rollback points are pruned to a retentio
 | `node-release` | A Node service | Same release-directory pattern as `venv-uv` |
 | `compose` | One Docker Compose project | Fast-forwards a deploy-only stacks clone, then `pull`, `build`, `up -d --pull never`. Rollback re-tags each tag-only image onto its recorded id; a digest-pinned image (`name:tag@sha256:…`) can't be re-tagged, so since 0.4.0 it must already resolve locally to the recorded id, or the rollback fails (21) naming the service. A rollback never pulls. After `up`, in apply and rollback, it waits up to about 90 s while any container's healthcheck is still `starting`, then the descriptor's probe decides. A failed docker call is reported by command and exit code only: compose's own error text, which can quote `.env` values, is never repeated |
 | `cron` | The user crontab | Installs the tracked crontab file as the whole table; rollback is the saved table |
-| `configs` | Config mirrors under the app-data root | File-level copy with a rollback snapshot |
+| `configs` | Config mirrors under the app-data root | File-level copy with a rollback snapshot. Since 0.4.1, an optional `reload` command runs after the health probe passes |
 | `observability` | Monitoring configs (Prometheus, Alloy, Telegraf, Grafana) | Signals each changed container to reload and confirms it; Grafana, which has no provisioning reload, is restarted, and since 0.3.1 its probe is retried for up to 90 s after the restart. File-level rollback point: the TSDB is never copied |
 | `root-scripts`, `root-manifests` | Root-owned scripts and agent manifests | Stops at 20 with the `sudo` command for the operator; `--verify` then checks the installed copies byte for byte against `--sha`. For manifests, each broker process must also have restarted since the files *it* reads changed (per process since 0.4.0); processes still waiting are listed as a restart, with no install command |
 | `root-venv` | Root-owned venvs (the scoped-mcp brokers) | Stops at 20; a root installer builds a hash-pinned venv from the commit's `uv.lock` and keeps 3 previous venvs |
@@ -124,6 +127,25 @@ process in the restart set, since a process runs what it loaded at start. An edi
 version on no commit, or a walk past 5000 commits is a gap, never a fall back to the tip. The
 inference errs early: an earlier base only adds commits to the range check. A recorded release,
 deploy record or stamp still wins.
+
+<a id="finding-uv-042"></a>**Finding `uv` (0.4.2).** `uv` is installed in the deploying user's
+`~/.local/bin`, which is on no deploying process's `PATH` (cron, the web terminal, an agent's
+shell). Before 0.4.2 every `venv-uv` apply would have failed when it tried to run `uv`. The adapter
+now uses `uv` from `PATH`, else `~/.local/bin/uv`, and stops with a gap (3) before building
+anything if neither exists. There is no per-descriptor setting for it: one resolution rule for
+every service.
+
+<a id="configs-reload-041"></a>**`configs` reload (0.4.1).** A config tree's server may read its
+files only when signalled. Before 0.4.1 the reverse proxy's config deployed and passed its probe
+(`nginx -t` reads the new files), while nginx went on serving the old ones. A `configs` descriptor
+can now set `adapter.reload`, an argv list. Apply runs the descriptor's health probe after the
+copy, then the reload only if the probe passed; a failed probe or a failed reload is an apply
+failure, so the files are rolled back. If a reload had started, the rollback restores the files,
+then probes and reloads again, and a failure there is 21. The reverse-proxy descriptor sets it to
+reload nginx in its container. `--dry-run` names the probe and the reload. Exit codes are
+unchanged. The same build added a check to the root agent-manifest installer, not to
+`forge-deploy`: it refuses a manifest whose `${NAME}` placeholder has no key in that agent's
+`.env`, since scoped-mcp won't start on an undefined name.
 
 **Permissions.** `forge-deploy` sets `umask 022` before any adapter runs, so builds and installs
 are world-readable whatever the caller's shell umask; a deploy from a restrictive-umask shell once

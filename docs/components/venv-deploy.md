@@ -93,21 +93,31 @@ mitigation for agent-writable code paths.
 |---------|------|------------------|--------|
 | `memory-metadata-mcp` | `/opt/venvs/memory-metadata-mcp` | `memory-metadata-mcp` | — |
 | `memory-fulltext-mcp` | `/opt/venvs/memory-fulltext-mcp` | `memory-fulltext-mcp` (stopped and removed from PM2; the row and venv remain until it is retired) | — |
-| `githost-mcp` | `/opt/venvs/githost-mcp` | `githost-mcp-{developer,sysadmin,security,writer,research,fleet}` | — |
-| `forge-config-mcp` | `/opt/venvs/forge-config-mcp` | none (systemd) | — |
+| `githost-mcp` | `/opt/venvs/githost-mcp` | `githost-mcp-{developer,sysadmin,security,writer,research,fleet,memory-sync}` | — |
 | `task-dispatcher` | `/opt/venvs/task-dispatcher` | none (cron) | — |
-| `scribe` | `/opt/venvs/scribe` | none (cron) | `telemetry` |
-| `scoped-mcp` | `/opt/venvs/scoped-mcp` | `scoped-mcp-<agent>`, nine brokers | — |
+| `scoped-mcp` | `/opt/venvs/scoped-mcp` | `scoped-mcp-{developer,sysadmin,security,writer,research,jobsearch,doc-health,memory-sync,fleet}` | — |
 
 `--list` prints the live table; check it rather than this one before a deploy.
 
-**An empty PM2 field means "deploy with `--no-restart`."** `forge-config-mcp` is supervised
-by systemd (restart it with `systemctl`). `task-dispatcher` and `scribe` are batch CLIs that
-cron runs, so the next tick picks up the new venv.
+**An empty PM2 field means "deploy with `--no-restart`."** `task-dispatcher` is a batch CLI
+that cron runs, so the next tick picks up the new venv.
+
+**Four uv-built services moved to `forge-deploy` releases** in part 6a of the
+`deploy-standard-2026-11` programme (2026-12-10): `memory-metadata-mcp`, `doc-cache-mcp`,
+`githost-mcp` and `scribe`. Each now deploys through forge-deploy's `venv-uv` adapter as
+`/opt/venvs/<svc>/releases/<sha>`, with a `current` symlink naming the live release, and its
+PM2 processes or cron line run from `current/`. `scribe`'s registration was removed in the same
+change: a `venv-deploy.sh` run into its flat venv would be invisible to `current`, so nothing
+would run it. `githost-mcp` and `memory-metadata-mcp` are still registered here, but the same
+holds for them: this script installs into the flat `/opt/venvs/<svc>` venv, which their PM2
+processes no longer run from. Deploy them with `forge-deploy`. `forge-config-mcp` was retired
+in the same part and its registration removed (see
+[forge-config-mcp.md](agent/forge-config-mcp.md)).
 
 **Extras** are an optional last field of a registration, comma-separated, without brackets
 (`telemetry`, not `[telemetry]`). The script installs them with the dependencies, then
-verifies that every dependency of each extra is actually installed. *Why:* scribe emits OTel
+verifies that every dependency of each extra is actually installed. No current registration
+sets one. *Why:* scribe, registered here until 2026-12-10, emits OTel
 spans only when its `telemetry` extra is installed and an OTLP endpoint is set. Dropping the
 extra doesn't fail a deploy; it produces a clean, successful, silent one.
 
@@ -120,9 +130,9 @@ as a container in the observability stack, and its venv and launcher are removed
 [loki-mcp.md](observability/loki-mcp.md)).
 
 **This script no longer deploys `scoped-mcp`.** Its venv is now `root:root`, so an agent
-can't write it. Each release ships with a reviewed root deploy script that the operator runs
-with `sudo`, which installs the release and restarts all nine brokers, the sysadmin broker
-last. The row stays so the table is truthful about what backs the venv, and so the broker
+can't write it. A release goes through `forge-deploy`'s `root-venv` adapter, which stops for
+the operator to run a root install script with `sudo`; the operator then restarts all nine
+brokers, the sysadmin broker last (see [scoped-mcp.md](agent/scoped-mcp.md#installation)). The row stays so the table is truthful about what backs the venv, and so the broker
 list has something to be checked against (`pm2 jlist` versus the row's PM2 field). Every
 agent's tool access, including the agent running a deploy, goes through these brokers, which
 is why `scoped-mcp-sysadmin` is restarted by the operator, never by the sysadmin agent itself:
@@ -142,7 +152,7 @@ uninstalled first (see
 |------|-----|-----------------|
 | `doc-sync`, `langfuse-hook` | dependency-only: no self-package, so there is no install mode to standardize | by hand; doc-sync's dependency floors are recorded as comments in `venv-deploy.sh`, to reapply on any rebuild |
 | `agent-bus` (the repo-local `venv/` in its checkout) | no self-package: PM2 runs `server.py` from the source checkout | from its committed `uv.lock`, by the install script in its README "Installation" section. The old `/opt/venvs/agent-bus` is a dead copy |
-| `doc-cache-mcp` | built from its committed `uv.lock`, without pip, so this script's pip-based install can't deploy it | from a fresh clone of the release tag, by the install script in its README "Installation" section |
+| `doc-cache-mcp` | built from its committed `uv.lock`, without pip, so this script's pip-based install can't deploy it | by `forge-deploy`'s `venv-uv` adapter, into `releases/<sha>` behind a `current` symlink (since 2026-12-10) |
 
 `agent-bus` (from v0.6.0) still has no self-package, so it stays out of this script's scope,
 but not because it has no install mode. Its venv has a lock-based install of its own:
@@ -155,9 +165,10 @@ The README script wraps that with the source-tree checks a run-from-source servi
 removes bytecode and caches, refuses any ignored file outside `venv/` and `.env*`, checks the
 tag, and reads the result back with `uv sync --check` against the lock.
 
-`doc-cache-mcp` (from v0.4.0) left this script for a similar reason. Its README script builds
-`/opt/venvs/doc-cache-mcp` with `uv sync --frozen --no-editable --extra telemetry` and no pip.
-Keep the `telemetry` extra on any rebuild: without it the service's audit-sink metrics go
+`doc-cache-mcp` (from v0.4.0) left this script for a similar reason. It was first built by a
+README script with `uv sync --frozen --no-editable --extra telemetry` and no pip; since
+2026-12-10 `forge-deploy` builds each release from the lock, and its descriptor carries the
+`telemetry` extra. Keep the `telemetry` extra on any rebuild: without it the service's audit-sink metrics go
 silent, and silence reads as healthy.
 
 The `graphiti-ingest` and `memsearch` venvs have since been removed from `/opt/venvs`.
@@ -167,19 +178,19 @@ The `graphiti-ingest` and `memsearch` venvs have since been removed from `/opt/v
 Check drift for one service (safe, read-only, no privileges needed):
 
 ```bash
-~/scripts/venv-deploy.sh --service memory-metadata-mcp --check
+~/scripts/venv-deploy.sh --service task-dispatcher --check
 ```
 
-Deploy the highest semver tag on the remote:
+Deploy the highest semver tag on the remote (no PM2 restart, since cron runs it):
 
 ```bash
-~/scripts/venv-deploy.sh --service githost-mcp
+~/scripts/venv-deploy.sh --service task-dispatcher --no-restart
 ```
 
-Deploy a specific tag and preview only:
+Preview what would be installed:
 
 ```bash
-~/scripts/venv-deploy.sh --service memory-metadata-mcp --ref v0.2.0 --dry-run
+~/scripts/venv-deploy.sh --service task-dispatcher --dry-run
 ```
 
 List registered services:

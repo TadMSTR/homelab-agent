@@ -1,13 +1,15 @@
-# forge-config-mcp (disabled 2026-11-15; its only client is retired)
+# forge-config-mcp (retired 2026-12-10)
 
 The closed op vocabulary through which [steward](steward.md) authored every config
 proposal. `config_propose`, `config_show`, `config_vocabulary`, `config_effective_diff`,
 plus lifecycle tools.
 
-**Status: disabled.** steward, its only client, was decommissioned on 2026-11-13, and its
+**Status: retired.** steward, its only client, was decommissioned on 2026-11-13, and its
 grant record for this server was removed with it. The service crash-looped after that cleanup
-and was disabled on 2026-11-15 (vikunja#1517). It is not listening. Whether it is removed or
-kept is still to be decided. No agent holds a grant to it.
+and was disabled on 2026-11-15 (vikunja#1517). It was retired on 2026-12-10, in part 6a of the
+`deploy-standard-2026-11` programme: its systemd unit, its venv and its deploy descriptor were
+removed, and its row left the [venv-deploy](../venv-deploy.md) registry. Nothing runs or
+listens for it, and no agent holds a grant to it.
 
 **Last version: v0.2.0.** Source is a private repo — link to it as private, not a public GitHub
 URL, when cross-referencing from elsewhere.
@@ -156,7 +158,8 @@ Install non-editable, from a reviewed tag, using the standard venv-deploy toolin
 forge services.
 
 Since the 2026-11 decommission, items 3 and 5 are gone (the deploy key was deleted and
-steward's manifest removed), and the unit is disabled.
+steward's manifest removed). The unit was disabled on 2026-11-15 and removed on 2026-12-10,
+with the venv.
 
 ## Tests
 

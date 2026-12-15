@@ -20,7 +20,7 @@ homelab-agent/
 │   │   ├── apps/                # Nextcloud, Vikunja, tools stack, parked Plane (8)
 │   │   ├── mcp-servers/         # system-ops, githost, dockhand, pm2, vikunja (12)
 │   │   ├── cicd/                # Woodpecker, Renovate, PatchMon, CloudCLI (7)
-│   │   └── platform/            # Deploys, doc health, disk probes, drift detection (12)
+│   │   └── platform/            # Deploys, doc health, code review, disk probes, drift detection (13)
 │   ├── operations/              # Runbooks and operational procedures
 │   └── diagrams/                # Architecture diagrams
 ├── docker/                      # Docker Compose stacks + .env.example templates
@@ -160,7 +160,7 @@ homelab-agent/
 | `docs/components/agent/nats-mcp.md` | Read-only NATS monitoring MCP, retired 2026-11-14 |
 | `docs/components/agent/harlock.md` | Harlock personal agent, decommissioned 2026-08-08 |
 | `docs/components/agent/steward.md` | Config steward agent — proposals, countersign, apply; retired (decommissioned 2026-11-13) |
-| `docs/components/agent/forge-config-mcp.md` | Root-owned config surface MCP (/etc/forge), disabled 2026-11-15 |
+| `docs/components/agent/forge-config-mcp.md` | Root-owned config surface MCP (/etc/forge), retired 2026-12-10 (kept as a design record) |
 | `manifests/` | Sanitized agent manifest examples |
 | `claude-code/` | Claude Code project configs |
 
@@ -211,6 +211,7 @@ homelab-agent/
 | Doc | Topic |
 |-----|-------|
 | `docs/components/platform/forge-deploy.md` | The single deploy entry point: merged + CI + audit-cleared + approved gate, per-type adapters, rollback |
+| `docs/components/platform/code-review.md` | Code-review baseline: nightly review sweep + dead-man, findings ledger and weekly digest, re-review of redeployed units |
 | `docs/components/platform/doc-health.md` | Documentation checks: kb-lint (mechanical, daily) + doc-health (weekly LLM judgment) |
 | `docs/components/platform/doc-sync-daily.md` | Daily doc sync cron |
 | `docs/components/platform/disk-space-probe.md` | Disk usage monitoring + alerts |
