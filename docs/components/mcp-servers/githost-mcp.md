@@ -7,11 +7,16 @@ publishing, and release orchestration across all three providers simultaneously.
 one audited write path agents use for git: every agent gets its own process, its own
 `AGENT_ID`, and its own read/write allowlist.
 
-- **Version:** 0.21.0 (deployed 2026-11-08) — the last of four releases (0.18.0–0.21.0,
-  all 2026-11-07/08) from parts 1–4 of a six-part hardening programme: CI diagnostics, per-call attribution and OTel-only telemetry, a
-  machine-checkable grant model, and a correctness sweep. The Prometheus endpoint, Loki push
-  and NATS publisher are gone (0.19.0). See [Version History](#version-history) for what
-  changed since 0.5.0.
+- **Version:** 0.22.0 (deployed 2026-12-14 as a [forge-deploy](../platform/forge-deploy.md)
+  `venv-uv` release). It hardens the local git tools, with no new tool and no new parameter:
+  option-shaped refs refused, `git_add` stages literal paths only, protected branches can't
+  be deleted on the remote, repos whose git directories resolve outside the allowed roots
+  are refused, and `git_diff` returns real, bounded patches. Several calls that used to
+  succeed are now refused; see [0.22.0 hardening](#0220-hardening). Before it, 0.18.0–0.21.0
+  (2026-11-07/08) came from parts 1–4 of a six-part hardening programme: CI diagnostics,
+  per-call attribution and OTel-only telemetry, a machine-checkable grant model, and a
+  correctness sweep. The Prometheus endpoint, Loki push and NATS publisher are gone (0.19.0).
+  See [Version History](#version-history) for what changed since 0.5.0.
 - **Repo:** `TadMSTR/githost-mcp` (public)
 - **Transport:** `TRANSPORT=stdio` (default) or `http`. The reference deployment runs one
   long-lived HTTP process per agent under PM2, loopback-only and bearer-authed; one agent
@@ -38,7 +43,46 @@ its own per-operation audit entry.
 
 The count matches the upstream README and the 0.21.0 deploy, where
 `githost-mcp --list-tools --json` reported 79 tools, 14 of them `hitl: true` (see
-[Grant model](#grant-model)).
+[Grant model](#grant-model)). 0.21.1, 0.21.2 and 0.22.0 add no tool.
+
+### 0.22.0 hardening
+
+0.22.0 changes no tool's signature. `git_diff` gains a `truncated` field, and the calls below
+that used to succeed are now refused. Callers that relied on any of them must change.
+
+- **Caller strings never reach git as options.** `git_checkout`'s `ref` and `git_log`'s
+  `branch` are refused when they start with `-` or contain whitespace or control characters
+  (the rule `git_worktree`'s `base` already had). `git_checkout` also ends the revision
+  before any path, so a ref that names no revision is an error, not a file to restore; a
+  remote branch's short name still checks out. `git_pull` validates `remote` the way
+  `git_push` does.
+- **`git_add` stages literal paths.** The write-glob scope is checked against the strings
+  passed, so git now reads them as literal paths too. **A wildcard or `:(magic)` pathspec no
+  longer expands: name the files, or a directory.**
+- **`git_branch_delete_remote` refuses `main`, `master` and the remote's default branch**,
+  the rule `git_push_force_with_lease` already applied, and refuses any branch when the
+  default can't be determined. Refusals are audited as `denied:protected_branch`; an absent
+  branch is still `already_absent`.
+- **The directories git uses must be inside the allowed roots.** A repo is refused when its
+  git dir, common dir, object dir, any object store listed in its alternates, or its work
+  tree resolves outside the roots the tool checks (read roots for read tools, write roots
+  for write tools). Before, a `.git` file, a `core.worktree` setting or an alternates entry
+  could point git elsewhere. **A linked worktree whose main checkout sits under a read-only
+  root can no longer be written through.** See [Security Model](#security-model).
+- **A malformed workspace-policy grant refuses to load.** A `read_roots`, `write_roots`,
+  `write_globs` or `write_globs_deny` value that is not a list of strings is an error. A
+  scalar `write_globs` used to read as an empty list, which means no glob restriction.
+- **`git_diff` returns patch text** (it was always empty before). Patches are capped at
+  200,000 bytes across all files and the first 1,000 changed files are listed; git is
+  stopped at the cap, so a huge change costs no more than the cap. `truncated` says when a
+  patch was cut or emptied, or a file was left out. A file whose patch fails, or takes more
+  than 30 s, makes the call an error, never an empty patch. `staged=True` now compares HEAD
+  to the index in the right direction (a staged new file used to read as deleted) and works
+  on an unborn branch.
+- **`git_push` reports `pushed_sha` only from a ref the push updated** (vikunja#1450). When
+  the remote's fetch refspecs don't map the branch, `pushed_sha` is `null` and the audit
+  effect lists `new_sha` in `effect_incomplete`, instead of reporting a stale tracking-ref
+  sha. `git_push_force_with_lease` does the same.
 
 ### Tools worth knowing in detail
 
@@ -71,7 +115,8 @@ The count matches the upstream README and the 0.21.0 deploy, where
   repo; an absent or invisible repo returns `{"exists": false}`.
 - **`git_branch(force=…)` and `git_branch_delete_remote`** (0.13.0) — `force` is needed to
   delete a squash-merged local branch; remote deletion is a separate, HITL-gateable tool and
-  reports `already_absent` rather than a false "deleted".
+  reports `already_absent` rather than a false "deleted". Since 0.22.0 it refuses `main`,
+  `master` and the remote's default branch.
 - **`git_remote`** (0.11.0) — refuses (does not redact) a remote URL that embeds
   credentials, and refuses `ext::`/`fd::` remote helpers.
 - **CI diagnostics** (0.18.0) — an agent can find out why a run failed with githost-mcp
@@ -87,7 +132,9 @@ The count matches the upstream README and the 0.21.0 deploy, where
   Woodpecker tool, input and output; the global id comes back as `internal_id` and no tool
   accepts it. `woodpecker_status` adds step states, exit codes, `errors[]` and a
   `stalled_hint`; `woodpecker_list_pipelines` filters server-side. Callers that read the
-  old `id`/`number` keys must change.
+  old `id`/`number` keys must change. Since 0.21.2 its `ref` filter is an exact match
+  (Woodpecker itself matches a substring, so `refs/pull/1` also found PR 12): pass the full
+  ref, such as `refs/pull/12/head`.
 - **`woodpecker_restart`** (0.18.0, write) — re-runs a pipeline with its original event, so
   a push-only failure reproduces (`woodpecker_trigger` makes a `manual` run). That includes
   tag, release, deployment and cron pipelines. Grant it as you grant `woodpecker_trigger`.
@@ -209,10 +256,25 @@ write tools against `allowed_write_roots`. Resolution order:
 `write_globs` / `write_globs_deny` (for example, a writer agent scoped to `docs/**`).
 `git_add` checks the paths passed in and `git_commit` checks the full staged set; deny wins
 over allow; traversal shapes like `docs/../src/x.py` are denied after normalization. A
-rejection is audited as `denied:write_glob`.
+rejection is audited as `denied:write_glob`. Since 0.22.0 git stages exactly the strings
+that were checked, as literal paths: a wildcard or `:(magic)` pathspec is not expanded. A
+grant whose root or glob value is not a list of strings refuses to load rather than reading
+as "no restriction".
 
 **Roots are matched as written** (0.21.0). A root is expanded and normalised, never
 resolved; only the requested path is resolved. A root that is itself a symlink is refused.
+
+**Git's own directories must be inside the roots too** (0.22.0). After opening a repo,
+githost-mcp checks that its git dir, common dir, object dir, every object store reachable
+through alternates, and its work tree all resolve inside the same root list the tool is
+checked against, both as GitPython reports them and as git resolves them. A repo that fails
+is refused, so a planted `.git` file, worktree setting or alternates entry can't send git
+outside the grant. A linked worktree is usable only when its main checkout is inside the
+list as well.
+
+**Caller strings are not options** (0.22.0). Refs, branch names and remote names that reach
+a local git call are refused when they could be read as an option (a leading `-`) or carry
+whitespace or control characters, and revisions are separated from paths.
 
 **The manifest allowlist is read from a deployed, root-owned copy**, not a git working tree,
 so an agent cannot widen its own grant by editing a checkout.
@@ -311,8 +373,8 @@ its name and now means `otel`). The audit JSONL is the durable record.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `LOG_FILE` | `<appdata>/githost-mcp/logs/githost-mcp.log` | Application log |
-| `AUDIT_LOG_FILE` | `<appdata>/githost-mcp/audit/githost.jsonl` | Audit trail; the directory is created `0700` (0.21.0) |
+| `LOG_FILE` | `~/.local/state/githost-mcp/logs/githost-mcp.log` | Application log. A leading `~` in a set value is expanded (0.21.2) |
+| `AUDIT_LOG_FILE` | `~/.local/state/githost-mcp/audit/githost.jsonl` | Audit trail; the directory is created `0700` (0.21.0). Before 0.21.2 both defaults were one host's app-data paths; the shipped `ecosystem.config.js` sets both per agent, so a deployment using it sees no change |
 | `AUDIT_LOG_MAX_BYTES` / `AUDIT_LOG_BACKUP_COUNT` | 10 MB / 5 | Audit rotation (rename, `.1` newest) |
 | `LOG_LEVEL` | `INFO` | File log level (stderr is WARNING+ regardless) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | — (no export) | OTLP traces and metrics |
@@ -352,8 +414,18 @@ into an existing venv.
 `AGENT_ID`, own tokens, and own allowlist, so a compromised process can't see another
 agent's credentials and `AGENT_ID` can't be spoofed via a request header. The repo's
 `ecosystem.config.js` builds one PM2 app per agent from a single `AGENT_ID → {httpPort}`
-map (`metricsPort` left it in 0.19.0). Since 0.21.0 it defines only the six live agents;
-the decommissioned harlock and steward rows are gone.
+map (`metricsPort` left it in 0.19.0). Since 0.21.0 it defines only the live agents; the
+decommissioned harlock and steward rows are gone. 0.21.1 added a `githost-mcp-memory-sync`
+process for the memory-sync agent's weekly commit of distilled notes: its manifest grants
+five verbs (`git_status`, `git_add`, `git_commit`, `git_push`, `git_log`) and the workspace
+policy gives it write on one repo. It is online (checked 2026-12-15) but not yet in the
+per-agent table below, which dates from 2026-11-08.
+
+**Release-directory deploy.** 0.22.0 was deployed through
+[forge-deploy](../platform/forge-deploy.md)'s `venv-uv` adapter: a `releases/<sha>`
+directory is built from the lock and probed, the grant gate runs against the new release,
+and only then does the `current` symlink switch, so a refused or failed build leaves the
+running release untouched.
 
 ```bash
 pm2 start ecosystem.config.js --only githost-mcp-<agent>
@@ -368,8 +440,9 @@ drops it.
 **Grant gate before restart** (0.20.0+). The reference deploy runs
 `githost-mcp --list-tools --json` from the freshly built venv and lints the deployed
 manifests against it *before* restarting any process (see [Grant model](#grant-model)). A
-refusal leaves the running processes on the old code, but the refused wheel stays installed
-until rolled back.
+refusal leaves the running processes on the old code. In the shared-venv deploys of 0.20.0
+and 0.21.0 the refused wheel stayed installed until rolled back; with the release-directory
+deploy below it never becomes `current`.
 
 **Restarting after a deploy.** Every PM2 process running from the shared venv is on the old
 code until restarted. The reference deploy tooling derives the restart set from the live PM2
@@ -454,6 +527,9 @@ session has no HITL path, and the client's "Allow always" is not a gate.
 
 | Version | Date | Highlights |
 |---------|------|-----------|
+| 0.22.0 | 2026-12-14 | Local git hardening, no new tool or parameter: option-shaped `git_checkout` ref / `git_log` branch refused, `git_pull` remote validated; `git_add` stages literal paths (no wildcard or `:(magic)`); `git_branch_delete_remote` refuses protected branches; git dir, common dir, object dir, alternates and work tree must resolve inside the allowed roots; non-list policy grant values refuse to load; `git_diff` returns real patches, capped per call, with `truncated`; `git_push` `pushed_sha` only from an updated ref (vikunja#1450). See [0.22.0 hardening](#0220-hardening) |
+| 0.21.2 | 2026-11-15 | `woodpecker_list_pipelines(ref=…)` exact match (vikunja#1449); three GitHub paginated reads page inside the provider span (vikunja#1451); `git_clone` branch refusal names the branch (vikunja#1230); `LOG_FILE`/`AUDIT_LOG_FILE` default under `~/.local/state/githost-mcp/` (vikunja#1274) |
+| 0.21.1 | 2026-11-14 | Dependency security bumps in `uv.lock` (no code change); `githost-mcp-memory-sync` process in `ecosystem.config.js` |
 | 0.21.0 | 2026-11-08 | Correctness sweep, no tool-surface change (79 tools, 14 HITL-class): `github_pr_merge(commit_message)`, `gitea_pr_merge(delete_branch_after_merge)`; merge commits keep every parent; signed commits work again; Gitea combined status reads every page; credential-shape scrubbing; allowlisted publish-child environment; roots matched as written, symlinked roots refused; atomic `git_clone`; public owned repos get the public identity; quiet stderr at startup; `ecosystem.config.js` lists the six live agents |
 | 0.20.0 | 2026-11-08 | Grant model: `HITL_TOOLS` (14) and pinned ungated set; `githost-mcp --list-tools [--json]` for a pre-restart grant gate; `git_push`/`git_tag`/`release` validate names and push with the ref namespace pinned. Tool surface unchanged (79) |
 | 0.19.0 | 2026-11-08 | Attribution and telemetry: `effect` on every write call; `run_id`/`task_id`/`session_id`/`trace_id` on every entry (via scoped-mcp `forward_identity`); `audit_log_query` filters by them; `githost.<tool>` span covers the real work, with git and HTTP child spans; stderr WARNING+. **Removed** the Prometheus endpoint, Loki push, NATS publisher and their extras (githost-mcp#35); OTel only |
