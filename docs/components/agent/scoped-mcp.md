@@ -15,25 +15,45 @@ does not attempt to enumerate every instance name. PM2 instances follow the conv
 pm2 list | grep scoped-mcp
 ```
 
-- **Package:** `scoped-mcp` v1.2.2 (installed at `/opt/venvs/scoped-mcp/`)
-- **Venv:** `/opt/venvs/scoped-mcp/`
+- **Package:** `scoped-mcp` v1.24.0 (installed at `/opt/venvs/scoped-mcp/`)
+- **Venv:** `/opt/venvs/scoped-mcp/` (root-owned; see [Installation](#installation))
 - **Manifests:** `/etc/forge/manifests/<agent>-agent.yml` (root-owned, published from `origin/main` — see below)
 - **Transport:** stdio (launched by Claude Code settings.json)
 
 ## Installation
 
-scoped-mcp is pre-installed in a shared venv. Install from git tag (PyPI lags behind):
+Every broker runs from one shared venv at `/opt/venvs/scoped-mcp/`, owned by `root:root` so no
+agent can write the code that enforces its own limits. Nothing installs into it with `pip` by
+hand, and no agent installs it at all. A release goes through
+[forge-deploy](../platform/forge-deploy.md)'s `root-venv` adapter:
+
+1. A build's Deploy row runs `forge-deploy scoped-mcp`. After its checks pass it stops at exit 20
+   and prints the `sudo` command for the operator.
+2. The operator runs that root install script. It builds a fresh venv from the release commit's
+   `uv.lock` (hash-pinned wheels only), keeps the venv it replaces as a timestamped
+   `.prev-<UTC>` copy for rollback, and writes a `.forge-deploy.json` stamp into the new venv:
+   `service`, `commit`, `version`, `deployed_at` and `deployed_by` (the install script).
+3. The operator restarts the per-agent brokers, `scoped-mcp-sysadmin` last, since every agent's
+   tool access, the deploying agent's included, goes through them.
+4. `forge-deploy scoped-mcp --verify` checks the installed version and that each broker has
+   restarted since the install.
+
+To see what is running, read the stamp:
 
 ```bash
-python3 -m venv /opt/venvs/scoped-mcp
-/opt/venvs/scoped-mcp/bin/pip install "git+https://github.com/TadMSTR/scoped-mcp.git@v1.2.2"
+cat /opt/venvs/scoped-mcp/.forge-deploy.json
 ```
 
-To upgrade an existing venv:
+As of 2026-12-15 it records 1.24.0 at commit `a459445`, deployed by the root install script.
 
-```bash
-/opt/venvs/scoped-mcp/bin/pip install --force-reinstall "git+https://github.com/TadMSTR/scoped-mcp.git@v1.2.2"
-```
+**Recent releases.** 1.23.0 (2026-12-13) hardened the `mcp_proxy` request path: an upstream
+schema's remote `$ref` is never fetched, status and span text is screened for secrets, cancelled
+calls are audited, and a new per-module `call_timeout` bounds each proxied call. 1.24.0
+(2026-12-14) followed a code review of 1.23.0: log redaction is linear and catches camelCase and
+header-style key names, a manifest that repeats a key is refused, a failed schema validation no
+longer quotes the upstream schema to the agent, filter `decode` steps decode more and fail closed,
+and `per_tool` rate limits use the most specific matching pattern rather than the first. See the
+project CHANGELOG for detail.
 
 ## Agent File Layout
 
