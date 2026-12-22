@@ -216,6 +216,58 @@ no ticket-tracker credential.
 Everything else, Medium and below, lands in the ledger and the digest for the operator to
 triage.
 
+## Weekly repo conformance (repo-conform-weekly)
+
+A related standing check, separate from the review programme. It checks repo settings, not code.
+`repo-conform.py` checks each repo against the **repo index** and the repo standards. The index is
+the one place that declares each repo's attributes, such as `visibility`, `publishes`, `deployed`
+and `tier`. The standards cover Dependabot, CodeQL, Scorecard, CODEOWNERS, the secret-scan gate
+and more. Three checks were added on 2026-12-16 (part 1 of the gh-repo-security-baseline-2026-12
+programme). Two of them are its first checks of the index against what is really there:
+
+- **F12**: `publishes` matches what the workflows actually push (ghcr, pypi, npm).
+- **F13**: the declared `visibility` matches GitHub. This needs one unauthenticated, paginated listing per run.
+- **F14**: every dependency manifest has a Dependabot ecosystem covering its directory. That
+  means a Dockerfile, a `requirements*.txt`, or a `pyproject.toml` or `package.json` with no lock.
+
+`repo-conform-weekly` runs Sundays at 04:40 from the system crontab, under `hc-run.sh`. It is
+not PM2, because it is a weekly run-to-completion job. `~/scripts/repo-conform-weekly.sh` does
+the following:
+
+1. Fetches every personal clone whose origin is a repo of the GitHub owner. It updates remote-tracking
+   refs only, over non-interactive ssh (BatchMode, 120 s timeout). A failed fetch is recorded
+   with the age of the last good one.
+2. Makes a `git clone --shared` copy of each clone in a 0700 temp dir and checks out the default
+   branch there (origin/HEAD, else origin/main, else origin/master). No real checkout ever moves.
+   Linked git worktrees are skipped.
+3. Runs `repo-conform.py --json` with `GITHUB_TOKEN` unset. This is deliberate: without a token,
+   token-only checks and Scorecard read SKIP. The index is read from the templates repo's
+   origin/main, never from a working tree.
+4. `repo-conform-report.py` saves the result as `~/.local/state/repo-conform/<YYYY-MM-DD>.json`
+   (mode 600, dir 700). The write is an atomic rename inside the state dir, and 12 weeks are kept.
+
+It posts to the research agent's Matrix room **only on a change** in the watched checks (F1–F4,
+F11–F14, B14) on a `deployed: true` repo. A change is any of these:
+
+- a FAIL appears or clears; "cleared" needs a measured PASS, WAIVED or NA
+- a FAIL becomes unmeasured, or a repo leaves `deployed: true`
+- a new index problem, or the index is stale
+- a clone is newly not measured, or a watched check is newly SKIP or UNPARSEABLE
+- the set of failed fetches changes
+
+If the post fails, the report is kept as `<date>.unposted.json`, so next week's diff is against
+the old baseline.
+
+It is report-only: nothing blocks a merge or build.
+
+**Exit codes:** `0` done. This includes the checker's own `1` (violations) and `3` (degraded), so
+FAILs that are already known never alert. `2` could not check; `3` report or state unwritable;
+`4` post failed. `--dry-run` skips the fetch, writes and posts nothing, and prints the summary
+it would post.
+
+The first scheduled run was on 2026-12-20. It copied 47 clones, the checker exited 1
+(violations present), and the summary was posted.
+
 ## Configuration
 
 | Item | Where |
