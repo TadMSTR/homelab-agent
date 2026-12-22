@@ -4,8 +4,9 @@ system-ops (internally `homelab-ops-mcp`) is a FastMCP Python server providing s
 command execution, file system read/write access, and process inspection on the forge
 host. It gives agents direct local system access, scoped per agent via manifests.
 
-- **Package:** `homelab-ops-mcp` (TadMSTR/homelab-ops-mcp)
-- **Repo:** `~/repos/personal/homelab-ops-mcp/`
+- **Package:** `homelab-ops-mcp` v0.5.2 (TadMSTR/homelab-ops-mcp), with the `telemetry` extra
+- **Repo:** `~/repos/personal/homelab-ops-mcp/` (dev tree only; nothing runs from it)
+- **Install:** `/opt/venvs/system-ops/current` → `releases/<sha>`, a [forge-deploy](../platform/forge-deploy.md) `venv-uv` release
 - **Transport:** streamable-http — `127.0.0.1:8282`
 - **Runtime:** Python 3.10+
 
@@ -36,13 +37,31 @@ CLI arguments. Default working directory is the operator's home directory (`~`).
 
 ## Launch
 
-PM2 process named `system-ops`, configured via `ecosystem.config.js` in the repo root:
+PM2 process named `system-ops`, running the release's entry point directly (interpreter
+`none`, cwd `/opt/venvs/system-ops`):
 
-```js
-args: ["server.py", "--host", "127.0.0.1", "--port", "8282"]
+```bash
+/opt/venvs/system-ops/current/bin/homelab-ops-mcp --host 127.0.0.1 --port 8282
 ```
 
+The ecosystem file in the repo names these absolute release paths. There is no wrapper
+script: the old `run-hardened.sh` (which ran `ulimit -c 0`) is gone, because since 0.5.2 the
+server sets `RLIMIT_CORE` to `(0, 0)` itself in `main()`.
+
 Logs to `~/logs/system-ops.log`.
+
+## Deploy
+
+system-ops has been a `venv-uv` release since part 7 of `deploy-standard-2026-11`
+(2026-12-20). `current` points at `releases/<sha>`, built from the lockfile at a merged
+commit:
+
+```bash
+forge-deploy system-ops
+```
+
+Restarting system-ops, and the sysadmin [scoped-mcp](../agent/scoped-mcp.md) proxy that
+fronts it, is an operator restart.
 
 ## scoped-mcp Wiring
 
@@ -64,11 +83,11 @@ All manifests register it as `mcp_proxy` type pointing to `http://localhost:8282
 - File write operations create parent directories automatically; agents must be trusted
 - Security agent has `edit_file` denied to prevent modification of audited files
 
-## Known Issue: No `~` Expansion
+## Paths Must Be Absolute
 
-`read_file`, `write_file`, `edit_file`, and `read_directory` do not expand a leading `~`
-in paths. A path like `~/notes/example.md` is resolved against the server's own working
-directory, which creates (or reads/writes under) a literal `~` directory rather than the
-caller's home directory — and the call still returns a success result, so the failure is
-silent. This affects every agent with system-ops access, not just one. Always pass
-absolute paths (`/home/<user>/...`) when calling these tools.
+`read_file`, `read_multiple_files`, `write_file`, `edit_file`, `read_directory` and
+`run_command`'s `cwd` reject any path that isn't absolute, including a leading `~`, and the
+error names the offending path. Before v0.3.0 a path like `~/notes/example.md` was resolved
+against the server's own working directory and silently created a literal `~` directory
+there. Always pass absolute paths (`/home/<user>/...`). `run_command` with no `cwd` runs in
+the home directory, not in the server's PM2 cwd.

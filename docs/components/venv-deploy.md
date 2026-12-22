@@ -151,19 +151,18 @@ uninstalled first (see
 | Venv | Why | How it is built |
 |------|-----|-----------------|
 | `doc-sync`, `langfuse-hook` | dependency-only: no self-package, so there is no install mode to standardize | by hand; doc-sync's dependency floors are recorded as comments in `venv-deploy.sh`, to reapply on any rebuild |
-| `agent-bus` (the repo-local `venv/` in its checkout) | no self-package: PM2 runs `server.py` from the source checkout | from its committed `uv.lock`, by the install script in its README "Installation" section. The old `/opt/venvs/agent-bus` is a dead copy |
+| `agent-bus` | built from its committed `uv.lock`, without pip, so this script's pip-based install can't deploy it | by `forge-deploy`'s `venv-uv` adapter, into `releases/<sha>` behind a `current` symlink (since 2026-12-19) |
 | `doc-cache-mcp` | built from its committed `uv.lock`, without pip, so this script's pip-based install can't deploy it | by `forge-deploy`'s `venv-uv` adapter, into `releases/<sha>` behind a `current` symlink (since 2026-12-10) |
 
-`agent-bus` (from v0.6.0) still has no self-package, so it stays out of this script's scope,
-but not because it has no install mode. Its venv has a lock-based install of its own:
-
-```bash
-uv sync --frozen --no-install-project --extra server --python /usr/bin/python3.13
-```
-
-The README script wraps that with the source-tree checks a run-from-source service needs: it
-removes bytecode and caches, refuses any ignored file outside `venv/` and `.env*`, checks the
-tag, and reads the result back with `uv sync --check` against the lock.
+`agent-bus` is out of this script's scope for the same reason as `doc-cache-mcp`:
+`forge-deploy`'s `venv-uv` adapter builds it. Since 2026-12-19 (part p6d of
+`deploy-standard-2026-11`) each version is a new venv at
+`/opt/venvs/agent-bus/releases/<sha>`, built with
+`uv sync --frozen --no-dev --no-editable --extra server`, and its PM2 process, broker stdio
+children and crontab jobs all run `current/bin/python3`. `/opt/venvs/agent-bus` now holds only
+`current` and `releases/`; the old flat venv is removed, and nothing runs agent-bus from its
+source checkout. Deploy it with `forge-deploy agent-bus` (see
+[agent-bus.md](agent/agent-bus.md#deployment)).
 
 `doc-cache-mcp` (from v0.4.0) left this script for a similar reason. It was first built by a
 README script with `uv sync --frozen --no-editable --extra telemetry` and no pip; since

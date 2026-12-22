@@ -1,6 +1,6 @@
 # forge-deploy
 
-**Last updated: 2026-12-15 (forge-deploy 0.4.2)**
+**Last updated: 2026-12-21 (forge-deploy 0.4.4)**
 
 The one entry point for deploying anything on the host. Before it, each service type had its
 own deploy habit: `venv-deploy.sh` for Python venvs, `git pull` plus a PM2 restart for script
@@ -20,10 +20,17 @@ since a container with no healthcheck (Grafana) was being probed before it was l
 healthchecks, splits root `--verify` per broker and adds the optional `restart_paths` descriptor
 field. 0.4.1 (2026-12-01) lets a `configs` service reload its server after the health probe
 ([below](#configs-reload-041)). 0.4.2 (2026-12-10) makes `venv-uv` find `uv` when it isn't on
-`PATH` ([below](#finding-uv-042)). Later parts of the programme moved the script, skills and
-Docker stacks trees onto deploy-only clones and put every compose project behind `forge-deploy`
-([Deploy-only clones](#deploy-only-clones)). Part 6a (2026-12-10) put the first uv-built Python
-services onto `venv-uv` releases.
+`PATH` ([below](#finding-uv-042)). 0.4.3 (part 6b, 2026-12-19) gives `venv-uv` its own uv cache
+([below](#uv-cache-043)) and adds a settle check after every restart ([below](#settle-check)).
+0.4.4 (part 6c, 2026-12-19) adds the `node-release` options `legacy_tree` and `prune_dev`
+([below](#node-release-044)). Part 7 (2026-12-20) made `--verify` run the settle check too; it
+did not change the version, so `--version` still prints 0.4.4. Later parts of the programme
+moved the script, skills and Docker stacks trees onto deploy-only clones and put every compose
+project behind `forge-deploy` ([Deploy-only clones](#deploy-only-clones)). Part 6a (2026-12-10)
+put the first uv-built Python services onto `venv-uv` releases; 6b moved backrest-mcp,
+dockhand-mcp and pm2-mcp, 6c [CloudCLI](../cicd/cloudcli.md) (`node-release`), 6d
+[agent-bus](../agent/agent-bus.md), and 7 [system-ops](../mcp-servers/system-ops.md). The
+programme closed with part 7.
 
 ## Usage
 
@@ -68,7 +75,8 @@ The first check that fails decides the exit code.
    parent, so a PR branch's paths could refuse a merge that touched no deployed path.
 7. **Approved row** (13).
 8. **Rollback point** recorded before anything changes (3 if it can't be).
-9. **Apply, restart, health probe.** On failure: roll back, restart, probe again.
+9. **Apply, restart, settle, health probe.** Since 0.4.3 the restarted processes must settle
+   ([below](#settle-check)) before the probe counts. On failure: roll back, restart, probe again.
 10. **One event**: `deploy.completed`, `deploy.needs_operator`, `deploy.failed` or
     `deploy.refused`.
 
@@ -76,14 +84,22 @@ After the rollback point, every failure goes through rollback, including unexpec
 exceptions. The one exception is a target that someone else moved during the deploy: that is a
 gap, and nothing is rolled back, because a rollback would undo commits that were already live.
 
+<a id="settle-check"></a>**Settle check (0.4.3; `--verify` since part 7).** A process can pass
+a health probe and then crash a few seconds later, and PM2 restarts it in a loop. After a
+restart, every restarted process must still be online about 8 s later with a steady restart
+count; otherwise the deploy fails and rolls back. One-shot cron apps and apps with autorestart
+off are exempt and named in the output. Since part 7, `--verify` runs the same check over every
+process the operator restarted, before the health probe: a crash-looping release is a gap (3)
+and `pending.json` is kept, so the operator step stays open.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Deployed, health passed |
-| 1 | Apply or health failed; rolled back and healthy again |
+| 1 | Apply, settle or health failed; rolled back and healthy again |
 | 2 | Usage error |
-| 3 | Gap: invalid descriptor, unreadable record, no rollback point, target ahead of `--sha` |
+| 3 | Gap: invalid descriptor, unreadable record, no rollback point, target ahead of `--sha`, a restarted process not settled at `--verify` |
 | 4 | Deployed and healthy, but its record could not be written |
 | 10 | Refused: SHA not on the remote default branch |
 | 11 | Refused: CI failed |
@@ -105,8 +121,8 @@ refuses if its target moves mid-deploy. Rollback points are pruned to a retentio
 |---|---|---|
 | `repo-tree` | A script tree run in place (PM2 services, cron scripts) | Fast-forwards the checkout; compare-and-swap rollback |
 | `venv-pip` | A pip-built service venv | Wraps [venv-deploy](../venv-deploy.md); any non-zero exit counts as changed and is rolled back |
-| `venv-uv` | A uv-built service | `releases/<sha>` built from the lockfile, probed, then a `current` symlink switch |
-| `node-release` | A Node service | Same release-directory pattern as `venv-uv` |
+| `venv-uv` | A uv-built service | `releases/<sha>` built from the lockfile, probed, then a `current` symlink switch. Since 0.4.3 every `uv sync` uses forge-deploy's own uv cache ([below](#uv-cache-043)) |
+| `node-release` | A Node service | Same release-directory pattern as `venv-uv`. Since 0.4.4, optional `legacy_tree` and `prune_dev` ([below](#node-release-044)) |
 | `compose` | One Docker Compose project | Fast-forwards a deploy-only stacks clone, then `pull`, `build`, `up -d --pull never`. Rollback re-tags each tag-only image onto its recorded id; a digest-pinned image (`name:tag@sha256:…`) can't be re-tagged, so since 0.4.0 it must already resolve locally to the recorded id, or the rollback fails (21) naming the service. A rollback never pulls. After `up`, in apply and rollback, it waits up to about 90 s while any container's healthcheck is still `starting`, then the descriptor's probe decides. A failed docker call is reported by command and exit code only: compose's own error text, which can quote `.env` values, is never repeated |
 | `cron` | The user crontab | Installs the tracked crontab file as the whole table; rollback is the saved table |
 | `configs` | Config mirrors under the app-data root | File-level copy with a rollback snapshot. Since 0.4.1, an optional `reload` command runs after the health probe passes |
@@ -134,6 +150,24 @@ shell). Before 0.4.2 every `venv-uv` apply would have failed when it tried to ru
 now uses `uv` from `PATH`, else `~/.local/bin/uv`, and stops with a gap (3) before building
 anything if neither exists. There is no per-descriptor setting for it: one resolution rule for
 every service.
+
+<a id="uv-cache-043"></a>**uv cache (0.4.3).** uv hardlinks files from its cache into the
+venv. With the shared user cache, wheels an agent had unpacked under its `077` umask came through
+unreadable, and the release failed the world-readable mode gate. `venv-uv` now runs every
+`uv sync` with `UV_CACHE_DIR` set to a cache under forge-deploy's own state directory
+(`~/.local/state/forge-deploy/uv-cache`), created `0755` at umask 022. If that directory is
+owned by another user or is group- or world-writable, the deploy stops with a gap (3).
+
+<a id="node-release-044"></a>**`node-release` options (0.4.4).** Two optional `adapter` fields:
+
+- `legacy_tree`: for a service's first deploy, the path of the old in-place tree. The base
+  commit is read from that tree's ref files, without running git there, and accepted only as a
+  40-hex commit that exists in the deploy clone and is an ancestor of the remote default tip.
+  With no `current` release, `--check` then reports drift rather than a gap. It only matters
+  for a first deploy; part 7 removed it from the CloudCLI descriptor (and the matching
+  `legacy_repo_tree` from agent-bus's).
+- `prune_dev`: run `npm prune --omit=dev --no-audit --no-fund` after the build, before the
+  mode gate and the probe, so dev dependencies don't ship in the release.
 
 <a id="configs-reload-041"></a>**`configs` reload (0.4.1).** A config tree's server may read its
 files only when signalled. Before 0.4.1 the reverse proxy's config deployed and passed its probe

@@ -10,12 +10,34 @@ terminal — without needing an SSH connection to the forge host.
 
 ## How It Runs
 
+Launched via PM2 using `~/scripts/cloudcli.sh`, which execs the current release:
+
 ```bash
-cloudcli start --port 3001
+~/apps/cloudcli/current/dist-server/server/modules/cli/cli.js start --port 3001
 ```
 
-Launched via PM2 using `~/scripts/cloudcli.sh`. CloudCLI is a globally installed npm
-package on forge.
+CloudCLI is a forked build (version 1.37.9). Since part 6c of `deploy-standard-2026-11`
+(2026-12-19) it runs from a [forge-deploy](../platform/forge-deploy.md) `node-release`:
+`~/apps/cloudcli/current` points at `releases/<sha>`. Each release is built from a
+deploy-only clone (`~/deploy/claudecodeui`, origin the fork, branch `forge-local`) that
+nobody edits or runs npm in. The build runs `npm run build`, then `npm prune --omit=dev`
+(the descriptor's `prune_dev`).
+
+There is no fallback to a checkout and no global `npm link` (both removed in part 7,
+2026-12-20). If there is no runnable `current`, the launcher logs one line and exits 1, so
+PM2 shows the failure. The fix is `forge-deploy cloudcli --check` and a release, not a hand
+install.
+
+## Deploying a Change
+
+1. Open a PR into `forge-local` on the fork. The fork carries a CI workflow
+   (`forge-ci.yml`) on that branch, because forge-deploy treats a commit with no checks as
+   pending and refuses it.
+2. After the merge: `forge-deploy cloudcli --build <leaf> --sha merged`.
+3. Restart `cloudcli`. This is an operator restart: it drops live sessions.
+
+Never run `npm link` or `npm install -g @cloudcli-ai/cloudcli@latest`. Either puts the
+unpatched registry build on `PATH`.
 
 ## Features
 
