@@ -15,7 +15,7 @@ does not attempt to enumerate every instance name. PM2 instances follow the conv
 pm2 list | grep scoped-mcp
 ```
 
-- **Package:** `scoped-mcp` v1.24.0 (installed at `/opt/venvs/scoped-mcp/`)
+- **Package:** `scoped-mcp` v1.25.0 (installed at `/opt/venvs/scoped-mcp/`)
 - **Venv:** `/opt/venvs/scoped-mcp/` (root-owned; see [Installation](#installation))
 - **Manifests:** `/etc/forge/manifests/<agent>-agent.yml` (root-owned, published from `origin/main` — see below)
 - **Transport:** stdio (launched by Claude Code settings.json)
@@ -44,7 +44,8 @@ To see what is running, read the stamp:
 cat /opt/venvs/scoped-mcp/.forge-deploy.json
 ```
 
-As of 2026-12-15 it records 1.24.0 at commit `a459445`, deployed by the root install script.
+As of 2026-12-21 it records 1.25.0 at commit `ef57520`, deployed 2026-12-19 by the root install
+script.
 
 **Recent releases.** 1.23.0 (2026-12-13) hardened the `mcp_proxy` request path: an upstream
 schema's remote `$ref` is never fetched, status and span text is screened for secrets, cancelled
@@ -52,8 +53,13 @@ calls are audited, and a new per-module `call_timeout` bounds each proxied call.
 (2026-12-14) followed a code review of 1.23.0: log redaction is linear and catches camelCase and
 header-style key names, a manifest that repeats a key is refused, a failed schema validation no
 longer quotes the upstream schema to the agent, filter `decode` steps decode more and fail closed,
-and `per_tool` rate limits use the most specific matching pattern rather than the first. See the
-project CHANGELOG for detail.
+and `per_tool` rate limits use the most specific matching pattern rather than the first. 1.25.0
+(2026-12-19) followed a code review of 1.24.0, with no new config keys or manifest change: response
+blobs are scanned unless their type is known binary (image, audio, video, font, zip, pdf, gzip;
+`application/octet-stream` is scanned), more credential key names are redacted (names ending
+`Authorization` or `Cookie`, plus `auth`, `cookies`, `credential`, `credentials`), and
+`scoped-mcp-approve` keeps every scalar under a secret-looking key hidden unless its own key is a
+short, plain role/type/scheme/mode/username/user value. See the project CHANGELOG for detail.
 
 ## Agent File Layout
 
