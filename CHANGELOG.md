@@ -2,7 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- `llms.txt` at the repo root, generated from `index.md` (llmstxt.org format).
+
 ### Changed
+- `index.md` carries index frontmatter, and its per-directory component counts are a
+  generated block instead of hand-written numbers in the tree.
 - Example files: retired services (graphiti, plane-mcp, patchmon-mcp, code-server-mcp,
   temporal-build-worker) removed from the manifest, PM2 and Claude Code examples; task-queue
   calls in the Claude Code examples corrected.

@@ -1,3 +1,10 @@
+---
+index-kind: routing
+source-of-truth: directory
+generator: kb-index.py render homelab-agent
+consumers: []
+---
+
 # homelab-agent — Document Index
 
 Machine-readable navigation index for the homelab-agent platform repository. Load only the sections relevant to your task — don't load everything at once.
@@ -11,16 +18,16 @@ homelab-agent/
 ├── CHANGELOG.md                 # Build history
 ├── index.md                     # THIS FILE — navigation index
 ├── docs/
-│   ├── components/              # Per-service operational reference (111 docs)
-│   │   ├── foundation/          # Host, reverse proxy, auth, secrets, backups (11)
-│   │   ├── observability/       # Grafana, Loki, SigNoz, Langfuse, Healthchecks (15)
-│   │   ├── ai-search/           # Ollama, SearXNG, Firecrawl, Reranker (13)
-│   │   ├── memory/              # Memory architecture, scribe, retired Milvus/memsearch (10)
-│   │   ├── agent/               # scoped-mcp, Matrix, NATS, task queue, agent-bus (20)
-│   │   ├── apps/                # Nextcloud, Vikunja, tools stack, parked Plane (8)
-│   │   ├── mcp-servers/         # system-ops, githost, dockhand, pm2, vikunja (12)
-│   │   ├── cicd/                # Woodpecker, Renovate, PatchMon, CloudCLI (7)
-│   │   └── platform/            # Deploys, doc health, code review, disk probes, drift detection (13)
+│   ├── components/              # Per-service operational reference
+│   │   ├── foundation/          # Host, reverse proxy, auth, secrets, backups
+│   │   ├── observability/       # Grafana, Loki, SigNoz, Langfuse, Healthchecks
+│   │   ├── ai-search/           # Ollama, SearXNG, Firecrawl, Reranker
+│   │   ├── memory/              # Memory architecture, scribe, retired Milvus/memsearch
+│   │   ├── agent/               # scoped-mcp, Matrix, NATS, task queue, agent-bus
+│   │   ├── apps/                # Nextcloud, Vikunja, tools stack, parked Plane
+│   │   ├── mcp-servers/         # system-ops, githost, dockhand, pm2, vikunja
+│   │   ├── cicd/                # Woodpecker, Renovate, PatchMon, CloudCLI
+│   │   └── platform/            # Deploys, doc health, code review, disk probes, drift detection
 │   ├── operations/              # Runbooks and operational procedures
 │   └── diagrams/                # Architecture diagrams
 ├── docker/                      # Docker Compose stacks + .env.example templates
@@ -30,6 +37,23 @@ homelab-agent/
 ├── pm2/                         # PM2 ecosystem config and process docs
 └── mcp-servers/                 # MCP server index and architecture overview
 ```
+
+<!-- BEGIN GENERATED: kb-index component-counts. Do not edit by hand. -->
+Docs under `docs/components/` (README.md not counted): **115**
+
+| Directory | Docs |
+|---|---|
+| `docs/components/` (top level) | 6 |
+| `docs/components/agent/` | 20 |
+| `docs/components/ai-search/` | 13 |
+| `docs/components/apps/` | 8 |
+| `docs/components/cicd/` | 7 |
+| `docs/components/foundation/` | 11 |
+| `docs/components/mcp-servers/` | 12 |
+| `docs/components/memory/` | 10 |
+| `docs/components/observability/` | 15 |
+| `docs/components/platform/` | 13 |
+<!-- END GENERATED -->
 
 ## By Layer
 
