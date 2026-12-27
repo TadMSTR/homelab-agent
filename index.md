@@ -39,7 +39,7 @@ homelab-agent/
 ```
 
 <!-- BEGIN GENERATED: kb-index component-counts. Do not edit by hand. -->
-Docs under `docs/components/` (README.md not counted): **115**
+Docs under `docs/components/` (README.md not counted): **114**
 
 | Directory | Docs |
 |---|---|
@@ -52,7 +52,7 @@ Docs under `docs/components/` (README.md not counted): **115**
 | `docs/components/mcp-servers/` | 12 |
 | `docs/components/memory/` | 10 |
 | `docs/components/observability/` | 15 |
-| `docs/components/platform/` | 13 |
+| `docs/components/platform/` | 12 |
 <!-- END GENERATED -->
 
 ## By Layer
@@ -242,7 +242,6 @@ Docs under `docs/components/` (README.md not counted): **115**
 | `docs/components/platform/snapshot-monitoring.md` | Btrfs snapshot space monitoring (bloat + capacity probes, retention) |
 | `docs/components/platform/writer-doc-queue.md` | Writer task-queue cron (headless doc drafting) |
 | `docs/components/platform/drift-detector-scan.md` | Config drift detection |
-| `docs/components/platform/build-unblock-scan.md` | Stalled build detection |
 | `docs/components/platform/git-drift-alert.md` | Uncommitted git drift alerting |
 | `docs/components/platform/git-remote-cred-check.md` | Plaintext credentials in git remote URLs |
 | `docs/components/platform/forge-scanners.md` | osv-scanner offline DB refresh (daily root cron) for the security prescan |

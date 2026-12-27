@@ -140,7 +140,6 @@ Each doc covers: what the service is, where it runs, configuration, dependencies
 | [`disk-space-probe.md`](platform/disk-space-probe.md) | Disk usage monitoring + Matrix alerts |
 | [`snapshot-monitoring.md`](platform/snapshot-monitoring.md) | Btrfs snapshot capacity + bloat monitoring |
 | [`drift-detector-scan.md`](platform/drift-detector-scan.md) | Configuration drift detection |
-| [`build-unblock-scan.md`](platform/build-unblock-scan.md) | Stalled build detection |
 | [`git-drift-alert.md`](platform/git-drift-alert.md) | Uncommitted git change alerting |
 | [`git-remote-cred-check.md`](platform/git-remote-cred-check.md) | Plaintext credentials in git remote URLs, alerting |
 | [`writer-doc-queue.md`](platform/writer-doc-queue.md) | Daily headless writer session that works approved doc tasks |

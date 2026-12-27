@@ -8,7 +8,6 @@ Maintenance and monitoring scripts for the homelab-agent platform. These run as 
 |--------|---------|-------------|
 | `btrbk-daily.sh` | Btrfs snapshot creation (daily) | PM2 cron, daily |
 | `btrfs-scrub-monthly.sh` | Btrfs filesystem scrub | PM2 cron, monthly |
-| `build-unblock-scan.sh` | Scans for build blockers before agent sessions | On-demand / agent-triggered |
 | `drift-detector-scan.sh` | Detects config drift between tracked repos and deployed state | PM2 cron, daily |
 | `git-drift-alert.sh` | Alerts via Matrix when git repos have uncommitted changes | PM2 cron |
 | `send-matrix.sh` | Send a message to a Matrix room | Utility, called by other scripts |

@@ -74,7 +74,6 @@ No longer run on forge:
 | `qmd-refresh` | Hourly | Reindexes the QMD doc corpus |
 | `task-dispatcher` | Every 2 min | Routes task queue entries to agents |
 | `drift-detector-scan` | Every 15 min | Checks config drift in tracked repos |
-| `build-unblock-scan` | Every 30 min | Scans for build blockers |
 | `git-drift-alert` | Every 30 min | Alerts on uncommitted repo changes |
 | `agent-bus-cleanup` | Daily 03:50 | Prunes old agent-bus events |
 | `agent-bus-reconcile` | Every 5 min | Reconciles NATS JetStream state |
