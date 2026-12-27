@@ -7,16 +7,17 @@ publishing, and release orchestration across all three providers simultaneously.
 one audited write path agents use for git: every agent gets its own process, its own
 `AGENT_ID`, and its own read/write allowlist.
 
-- **Version:** 0.22.0 (deployed 2026-12-14 as a [forge-deploy](../platform/forge-deploy.md)
-  `venv-uv` release). It hardens the local git tools, with no new tool and no new parameter:
-  option-shaped refs refused, `git_add` stages literal paths only, protected branches can't
-  be deleted on the remote, repos whose git directories resolve outside the allowed roots
-  are refused, and `git_diff` returns real, bounded patches. Several calls that used to
-  succeed are now refused; see [0.22.0 hardening](#0220-hardening). Before it, 0.18.0–0.21.0
-  (2026-11-07/08) came from parts 1–4 of a six-part hardening programme: CI diagnostics,
-  per-call attribution and OTel-only telemetry, a machine-checkable grant model, and a
-  correctness sweep. The Prometheus endpoint, Loki push and NATS publisher are gone (0.19.0).
-  See [Version History](#version-history) for what changed since 0.5.0.
+- **Version:** 0.23.0 (deployed 2026-12-26 as a [forge-deploy](../platform/forge-deploy.md)
+  `venv-uv` release). It adds a `commit` filter to `woodpecker_list_pipelines` and a bounded,
+  multi-page scan behind both its `commit` and `ref` filters; see
+  [0.23.0 pipeline scan](#0230-pipeline-scan). It also brings in the repository security
+  baseline (gitleaks with the default rules, CodeQL, OSSF Scorecard, Dependabot, a 93%
+  coverage floor), which changes CI and repository metadata only. Before it, 0.22.0
+  (2026-12-14) hardened the local git tools; see [0.22.0 hardening](#0220-hardening), and
+  0.18.0–0.21.0 (2026-11-07/08) came from parts 1–4 of a six-part hardening programme: CI
+  diagnostics, per-call attribution and OTel-only telemetry, a machine-checkable grant model,
+  and a correctness sweep. The Prometheus endpoint, Loki push and NATS publisher are gone
+  (0.19.0). See [Version History](#version-history) for what changed since 0.5.0.
 - **Repo:** `TadMSTR/githost-mcp` (public)
 - **Transport:** `TRANSPORT=stdio` (default) or `http`. The reference deployment runs one
   long-lived HTTP process per agent under PM2, loopback-only and bearer-authed; one agent
@@ -43,7 +44,34 @@ its own per-operation audit entry.
 
 The count matches the upstream README and the 0.21.0 deploy, where
 `githost-mcp --list-tools --json` reported 79 tools, 14 of them `hitl: true` (see
-[Grant model](#grant-model)). 0.21.1, 0.21.2 and 0.22.0 add no tool.
+[Grant model](#grant-model)). 0.21.1, 0.21.2, 0.22.0 and 0.23.0 add no tool.
+
+### 0.23.0 pipeline scan
+
+`woodpecker_list_pipelines` gains a `commit` parameter and two response fields. No other
+tool changes.
+
+- **`commit`** takes a full sha, or a prefix of at least 7 lowercase hex characters. A 40- or
+  64-character value matches only that exact sha. Anything else (uppercase, non-hex, fewer
+  than 7 characters) is refused before any request is made. Woodpecker has no server-side
+  commit filter and silently ignores unknown query parameters, so the value is never sent:
+  rows are matched client-side.
+- **A bounded scan.** With `commit` or `ref` set, the tool reads pages of 50 rows
+  (Woodpecker v3.21.0 caps a page at 50, whatever was asked for), stopping at `limit`
+  matches, at the end of the history, or after 5 pages. The exact-`ref` filter used to read
+  only the first page, so a page of substring near-misses could hide real matches; it now
+  scans past it. With neither filter set, the tool still makes one request and returns the
+  same fields as before.
+- **`scanned` and `scan_complete`** come back when `commit` or `ref` is set. `scanned` is the
+  number of rows read. `scan_complete` is true only when the scan reached the oldest
+  pipeline and returned every match it read; it is false when the scan stopped early (at
+  `limit` matches, at the 5-page bound, or at a malformed page). **An empty list with
+  `scan_complete: false` does not mean no pipeline ran.** And `scan_complete: true` is not
+  proof against a pipeline deleted mid-scan: a deletion shifts every older row up one place,
+  so one row can fall between two pages unread.
+
+To ask "did CI pass on this sha", `gitea_commit_status` is still the one-shot read;
+`woodpecker_list_pipelines(commit=…)` finds the pipeline itself.
 
 ### 0.22.0 hardening
 
@@ -527,6 +555,7 @@ session has no HITL path, and the client's "Allow always" is not a gate.
 
 | Version | Date | Highlights |
 |---------|------|-----------|
+| 0.23.0 | 2026-12-26 | `woodpecker_list_pipelines` `commit` filter (full sha or 7+ hex prefix, matched client-side); `commit` and `ref` share a bounded scan (pages of 50, at most 5) and return `scanned` and `scan_complete`; repository security baseline (gitleaks default rules, CodeQL, Scorecard, Dependabot, coverage floor 93). Tool count unchanged (79). See [0.23.0 pipeline scan](#0230-pipeline-scan) |
 | 0.22.0 | 2026-12-14 | Local git hardening, no new tool or parameter: option-shaped `git_checkout` ref / `git_log` branch refused, `git_pull` remote validated; `git_add` stages literal paths (no wildcard or `:(magic)`); `git_branch_delete_remote` refuses protected branches; git dir, common dir, object dir, alternates and work tree must resolve inside the allowed roots; non-list policy grant values refuse to load; `git_diff` returns real patches, capped per call, with `truncated`; `git_push` `pushed_sha` only from an updated ref (vikunja#1450). See [0.22.0 hardening](#0220-hardening) |
 | 0.21.2 | 2026-11-15 | `woodpecker_list_pipelines(ref=…)` exact match (vikunja#1449); three GitHub paginated reads page inside the provider span (vikunja#1451); `git_clone` branch refusal names the branch (vikunja#1230); `LOG_FILE`/`AUDIT_LOG_FILE` default under `~/.local/state/githost-mcp/` (vikunja#1274) |
 | 0.21.1 | 2026-11-14 | Dependency security bumps in `uv.lock` (no code change); `githost-mcp-memory-sync` process in `ecosystem.config.js` |
