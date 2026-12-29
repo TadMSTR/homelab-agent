@@ -6,17 +6,19 @@ sessions, records every launch as a run record, caps concurrent sessions, sweeps
 session died, and archives completed work. It is the single path by which any agent starts.
 
 - **Source:** TadMSTR/task-dispatcher
-- **Version:** v1.8.0
-- **Install:** pip venv at `/opt/venvs/task-dispatcher`, entry point
-  `/opt/venvs/task-dispatcher/bin/task-dispatcher` (deployed with `forge-deploy task-dispatcher`,
-  which stamps the deployed commit in `.forge-deploy.json`)
+- **Version:** v1.15.0
+- **Install:** since v1.13.0 a [forge-deploy](../platform/forge-deploy.md) `venv-uv` release:
+  each deploy builds `releases/<sha>` from the committed `uv.lock` under `/opt/venvs/task-dispatcher`,
+  and a `current` symlink names the live one. Cron runs `current/bin/task-dispatcher`. The flat
+  pip venv from before v1.13.0 stays beside `releases/` as the rollback path only
 - **Schedule:** system crontab, every 2 minutes (`*/2 * * * *`), wrapped in a healthcheck
   ping script; not a PM2 process, so there is nothing to restart between ticks
 - **Log:** `~/.pm2/logs/task-dispatcher-out.log` (stderr: `task-dispatcher-error.log`)
 - **No listening port** — runs as a batch job, not a server
 
 Because each tick runs the installed entry point afresh, a deploy needs no restart: the next
-tick runs the new install.
+tick runs the new `current`. A session already running keeps the release it started from, and
+the deploy's prune never removes a release a live process runs from.
 
 ## How It Works
 
@@ -33,13 +35,19 @@ Each run:
    `failed` through task-queue-mcp's operator route (`POST /tasks/{id}/update` with
    `on_behalf_of`), never by writing the queue file directly.
 3. **Retries** tasks whose routing failed, with backoff, and dead-letters them when retries
-   run out.
+   run out. Since v1.14.0 the retry runs the same approval decision as a first submission
+   before any branch, so a task that needs approval still reaches the operator, and a
+   launching retry holds (spending no retry) during an auth outage or while the concurrency
+   caps are full.
 4. **Archives expired tasks** — moves `completed` or `failed` tasks past their `ttl_days`
    into `~/.claude/task-queue/archive/`.
 
 Three task types launch whatever their `workflow_mode`: an `audit` for the security agent, a
 `pre_audit` fixer task (since v1.6.0), and a `fixcheck` task once its verdict reads READY
-(since v1.7.0, see [Fixcheck Launches](#fixcheck-launches)).
+(since v1.7.0, see [Fixcheck Launches](#fixcheck-launches)). Two more launch ahead of the
+`workflow_mode` test: a security agent's audit return to the build agent (since v1.9.0) and a
+crossagent `deploy` or `fix` task between developer and sysadmin (since v1.11.0); see
+[Security returns and crossagent tasks](#security-returns-and-crossagent-tasks).
 
 Per-task stale-approval alerting (a Matrix notification to the `alerts` room for any task
 `approved` >24h) was removed — it was a notification firehose. Status visibility for
@@ -154,7 +162,7 @@ waits, and writes the real outcome:
 | `exited` | the session's code (int) | the session exited and the wrapper saw it |
 | `signal:<NAME>` | null | a signal killed the session, e.g. `signal:SIGKILL` |
 | `pid-gone` | null | the wrapper itself was killed, or the record predates v1.8.0 |
-| `max-runtime` | null, then the code | the slot was released at `DISPATCHER_MAX_RUN_SECONDS`; when the session does end, the wrapper fills `exit_code` and adds `exited` and `outcome` |
+| `max-runtime` | null, then the code | before v1.15.0 only: the slot was released at `DISPATCHER_MAX_RUN_SECONDS`; when the session does end, the wrapper fills `exit_code` and adds `exited` and `outcome`. Records closed this way stay readable; v1.15.0 no longer writes new ones |
 
 A null code is never filled in with an invented zero.
 
@@ -177,11 +185,23 @@ wrapper was killed, or the run predates task-dispatcher 1.8.0)`.
 |---|---|---|
 | `DISPATCHER_MAX_CONCURRENT_RUNS` | `4` | Live sessions across all agents |
 | `DISPATCHER_MAX_RUNS_PER_AGENT` | `1` | Live sessions for one agent |
-| `DISPATCHER_MAX_RUN_SECONDS` | `21600` | After this, a live run's slot is released |
+| `DISPATCHER_MAX_RUN_SECONDS` | `21600` | Alert threshold: a live run past it is posted once to `#alerts` and keeps its slot |
+| `DISPATCHER_INTERACTIVE_IDLE_GRACE_SECONDS` | `600` | How long an idle interactive session keeps holding its agent's slot after its turn |
 
 Non-positive means unlimited. A task that cannot get a slot stays `submitted` and is re-read
-next tick; there is deliberately no "queued" status. `DISPATCHER_MAX_RUN_SECONDS` only frees
-the slot — it does not end the session or touch the task.
+next tick; there is deliberately no "queued" status. `DISPATCHER_MAX_RUN_SECONDS` never ends
+the session or touches the task. Before v1.15.0 it released the slot (`reaped: max-runtime`)
+while the session kept working; since v1.15.0 the run keeps its slot and the operator is told
+instead.
+
+**Interactive sessions hold a slot (since v1.15.0).** A session nobody launched, such as one
+the operator opens in CloudCLI, used to be invisible to the caps, so a fixer or return for the same
+agent could launch beside it. A managed Claude Code hook now writes a small record for each
+session nobody launched, and the caps count it: a busy session while its process lives, an
+idle one for the grace period above. These records are never swept, emit no `run.ended` and
+touch no task. They are not a security boundary: a planted record can hold launches, never
+cause one. `task-dispatcher --slots` prints every live run, dispatcher and interactive, and
+each agent's slot answer, read-only.
 
 ## Fixcheck Launches
 
@@ -210,6 +230,31 @@ READY — no result yet, PENDING, PRESENT, GAP, an unreadable file — leaves th
 waits for a concurrency slot and for usable credentials like any launch, and its run record
 says `launched_by: dispatcher-fixcheck`. An operator can still start a held fixcheck by
 approving it with `set_task_status`.
+
+## Security returns and crossagent tasks
+
+**Security returns (since v1.9.0).** When the security agent returns an audit to the build
+agent, the return carries an `audit_outcome` (round, highest severity, finding count, an
+optional operator hold). The dispatcher either launches the build agent (`launched_by:
+dispatcher-return`, session marked `FORGE_LAUNCH_KIND=return`) or holds the return: approved
+but not started, with an `[INPUT NEEDED]` notice to the operator's approvals room. It holds when
+security asked for an operator hold, on anything malformed, and when the round rule says stop.
+Since v1.12.0 that rule is not a constant in the dispatcher: it asks the scripts repo's round
+script, the same decision the build-finalize skill reads, and holds with `round decision
+unavailable` if the script fails or times out. A held return is marked on the task, and its
+notice is retried each tick until it is delivered, then escalated to `#alerts` if it keeps
+failing (since v1.9.1). Since v1.10.0 a hold also emits `task.held` on agent-bus, beside the
+`task.approved` that records the status change; the hold reason's text is never carried.
+
+**Crossagent tasks (since v1.11.0).** A `deploy` or `fix` task that developer or sysadmin queues
+for the other, tied to a build, in `semi-auto` or `auto`, launches the target agent
+(`launched_by: dispatcher-crossagent`). A per-build cap (4 launches per build in 24 h by
+default) holds the next one the same way as a return hold; it is a loop guard, not a security
+boundary.
+
+**A session that halts for the operator keeps its task (since v1.11.0).** If a run's log ends
+on a decision-matrix halt section, the dead-run sweep leaves the task `in-progress` for the
+operator's answer instead of moving it to `failed`. Since v1.12.0 this covers fixer runs too.
 
 ## Logging
 
@@ -269,13 +314,16 @@ their own alert config (see
 crontab -l | grep task-dispatcher
 
 # Installed version (works without a roster; use as a deploy drift check)
-/opt/venvs/task-dispatcher/bin/task-dispatcher --version
+/opt/venvs/task-dispatcher/current/bin/task-dispatcher --version
+
+# Live runs (dispatcher and interactive) and each agent's slot answer; read-only
+/opt/venvs/task-dispatcher/current/bin/task-dispatcher --slots
 
 # View recent logs
 tail -50 ~/.pm2/logs/task-dispatcher-out.log
 
 # Force a run (one tick, same environment as the cron line)
-AGENT_LAUNCH_POLICY=~/scripts/agent-launch.yml /opt/venvs/task-dispatcher/bin/task-dispatcher
+AGENT_LAUNCH_POLICY=~/scripts/agent-launch.yml /opt/venvs/task-dispatcher/current/bin/task-dispatcher
 
 # Recent run records and their outcomes
 ls -t ~/.claude/comms/artifacts/task-launches/*.json | head

@@ -1,6 +1,6 @@
 # forge-deploy
 
-**Last updated: 2026-12-21 (forge-deploy 0.4.4)**
+**Last updated: 2026-12-28 (forge-deploy 0.4.6)**
 
 The one entry point for deploying anything on the host. Before it, each service type had its
 own deploy habit: `venv-deploy.sh` for Python venvs, `git pull` plus a PM2 restart for script
@@ -24,7 +24,10 @@ field. 0.4.1 (2026-12-01) lets a `configs` service reload its server after the h
 ([below](#uv-cache-043)) and adds a settle check after every restart ([below](#settle-check)).
 0.4.4 (part 6c, 2026-12-19) adds the `node-release` options `legacy_tree` and `prune_dev`
 ([below](#node-release-044)). Part 7 (2026-12-20) made `--verify` run the settle check too; it
-did not change the version, so `--version` still prints 0.4.4. Later parts of the programme
+did not change the version (0.4.4). 0.4.5 (2026-12-24) makes `compose` read the stacks clone's
+HEAD back after the fast-forward and after the docker steps, and stops a release prune when the
+releases in use can't be determined ([below](#guards-045)). 0.4.6 (2026-12-28) tightens the CLI
+and the root and Grafana targets ([below](#cli-guards-046)). Later parts of the programme
 moved the script, skills and Docker stacks trees onto deploy-only clones and put every compose
 project behind `forge-deploy` ([Deploy-only clones](#deploy-only-clones)). Part 6a (2026-12-10)
 put the first uv-built Python services onto `venv-uv` releases; 6b moved backrest-mcp,
@@ -43,7 +46,9 @@ forge-deploy --check [--json] [<service> ...]            # read-only drift repor
 
 - `--sha` is a full 40-hex commit, or `merged`: the commit that merged the build's PR, found
   from the build's audit-clearance record. A plan can name `merged` before the merge exists.
-- `--dry-run` runs every check and prints what apply would do, writing nothing.
+- `--dry-run` runs every check and prints what apply would do, writing nothing. Since 0.4.6
+  `--verify --dry-run` is a usage error (2): a verify writes the deploy record, clears the
+  pending operator step and prunes, so it has no harmless rehearsal.
 - `--check` reports each service's deployed commit as its adapter sees it, against the remote
   default branch. Exit 0 in sync, 1 drift, 3 gap. Other tools (the code-review baseline) read
   its `--json` output as the shared "what is deployed" answer.
@@ -99,7 +104,7 @@ and `pending.json` is kept, so the operator step stays open.
 | 0 | Deployed, health passed |
 | 1 | Apply, settle or health failed; rolled back and healthy again |
 | 2 | Usage error |
-| 3 | Gap: invalid descriptor, unreadable record, no rollback point, target ahead of `--sha`, a restarted process not settled at `--verify` |
+| 3 | Gap: invalid descriptor, unreadable record, no rollback point, target ahead of `--sha`, a restarted process not settled at `--verify`, since 0.4.5 a compose stacks clone that moved while docker ran |
 | 4 | Deployed and healthy, but its record could not be written |
 | 10 | Refused: SHA not on the remote default branch |
 | 11 | Refused: CI failed |
@@ -110,6 +115,24 @@ and `pending.json` is kept, so the operator step stays open.
 | 75 | CI still pending at the ceiling. Re-run later; never treated as green |
 
 Each state has its own code. A new state gets a new code, never a reused one.
+
+### Waiting on CI and merges
+
+An unattended agent session never polls CI or a PR by hand, and never writes its own probe that
+reads a forge token. It uses the scripts repo's wait tools, which own the ceiling (at most
+6600 s): `ci-wait.py` for GitHub CI, `gitea-ci-wait.py` for
+Gitea and Woodpecker CI, and `forge-wait.py` around a probe for anything else. `gitea-ci-wait.py`
+takes a repo and a commit SHA and reads Gitea's commit statuses, one per Woodpecker workflow,
+so the caller handles no token and needs no Woodpecker credential. Green must hold for two reads.
+A commit with no CI reported is pending, not green, and ends degraded after a timeout. Its attest
+line (`woodpecker pipeline <n> (...): success`) is what a build's cleared record and
+`--ci-attest` quote for a Gitea repo. `pr-state-probe.py` (`--host gitea|github`) is a
+`forge-wait.py` probe for "has this PR merged?": it reads the forge's `merged` field, never
+`state`, and prints the merge commit, so a session that has asked the operator for a gated
+merge can wait for it and then hand the SHA to the CI waiter. As in `forge-deploy`, exit 75 means still
+pending at the ceiling and is never treated as green. Exit 76, which `forge-deploy` doesn't use,
+means superseded: with `--branch`, the branch has
+moved past the SHA being waited on, so the wait stops at once.
 
 ## Adapters
 
@@ -123,7 +146,7 @@ refuses if its target moves mid-deploy. Rollback points are pruned to a retentio
 | `venv-pip` | A pip-built service venv | Wraps [venv-deploy](../venv-deploy.md); any non-zero exit counts as changed and is rolled back |
 | `venv-uv` | A uv-built service | `releases/<sha>` built from the lockfile, probed, then a `current` symlink switch. Since 0.4.3 every `uv sync` uses forge-deploy's own uv cache ([below](#uv-cache-043)) |
 | `node-release` | A Node service | Same release-directory pattern as `venv-uv`. Since 0.4.4, optional `legacy_tree` and `prune_dev` ([below](#node-release-044)) |
-| `compose` | One Docker Compose project | Fast-forwards a deploy-only stacks clone, then `pull`, `build`, `up -d --pull never`. Rollback re-tags each tag-only image onto its recorded id; a digest-pinned image (`name:tag@sha256:…`) can't be re-tagged, so since 0.4.0 it must already resolve locally to the recorded id, or the rollback fails (21) naming the service. A rollback never pulls. After `up`, in apply and rollback, it waits up to about 90 s while any container's healthcheck is still `starting`, then the descriptor's probe decides. A failed docker call is reported by command and exit code only: compose's own error text, which can quote `.env` values, is never repeated |
+| `compose` | One Docker Compose project | Fast-forwards a deploy-only stacks clone, then `pull`, `build`, `up -d --pull never`. Rollback re-tags each tag-only image onto its recorded id; a digest-pinned image (`name:tag@sha256:…`) can't be re-tagged, so since 0.4.0 it must already resolve locally to the recorded id, or the rollback fails (21) naming the service. A rollback never pulls. Since 0.4.5 HEAD is read back after the fast-forward and after the docker steps ([below](#guards-045)). After `up`, in apply and rollback, it waits up to about 90 s while any container's healthcheck is still `starting`, then the descriptor's probe decides. A failed docker call is reported by command and exit code only: compose's own error text, which can quote `.env` values, is never repeated |
 | `cron` | The user crontab | Installs the tracked crontab file as the whole table; rollback is the saved table |
 | `configs` | Config mirrors under the app-data root | File-level copy with a rollback snapshot. Since 0.4.1, an optional `reload` command runs after the health probe passes |
 | `observability` | Monitoring configs (Prometheus, Alloy, Telegraf, Grafana) | Signals each changed container to reload and confirms it; Grafana, which has no provisioning reload, is restarted, and since 0.3.1 its probe is retried for up to 90 s after the restart. File-level rollback point: the TSDB is never copied |
@@ -168,6 +191,34 @@ owned by another user or is group- or world-writable, the deploy stops with a ga
   `legacy_repo_tree` from agent-bus's).
 - `prune_dev`: run `npm prune --omit=dev --no-audit --no-fund` after the build, before the
   mode gate and the probe, so dev dependencies don't ship in the release.
+
+<a id="guards-045"></a>**Compose read-back and prune guard (0.4.5).** Several compose projects
+share one stacks clone, and a fast-forward to an ancestor exits 0, so a clone that another deploy
+or a hand pull had already moved past `--sha` could go `up` with content no range check covered.
+`compose` now reads HEAD back after the fast-forward, before any docker step: HEAD past `--sha`
+is a gap (3) and is not rolled back, since that would undo commits live for other projects; any
+other unexpected HEAD or a dirty tree is an apply failure and is rolled back. HEAD is read again
+after `pull`, `build` and `up`; if it moved, the run is a gap with no deploy record, and the health
+probe's result is reported for the operator to decide. This detects the window, it doesn't
+prevent it. Separately, the release prune (`venv-uv`, `node-release`) treats an unknown answer to
+"which releases are live processes running from?" as unknown, not as "none": it removes nothing
+and says so. Before 0.4.5 that case pruned by retention alone.
+
+<a id="cli-guards-046"></a>**CLI, root and Grafana guards (0.4.6).** From a batch of code-review
+findings:
+
+- `--verify --dry-run` is refused as a usage error (see [Usage](#usage)).
+- The `root-manifests` and `root-scripts` position check now also compares the generated
+  managed-settings files and their inputs, so a change to managed settings alone reads as
+  *behind* and stops at 20 with the `sudo` line. Before, it read as a gap that blamed a deploy
+  outside forge-deploy.
+- The Grafana target syncs and checks exactly the repo's tracked provisioning tree: a file
+  deleted in the repo is removed live, an ignored file never rides along, and `--check` reports an
+  untracked or deleted-in-repo file under `provisioning/` as drift. A `provisioning/` directory
+  that is a symlink or owned by someone else is refused, or reported as a gap.
+- Rollback restores files relative to directory handles opened one component at a time with
+  `O_DIRECTORY|O_NOFOLLOW`, so a parent directory swapped for a link mid-restore can't redirect a
+  delete or a write.
 
 <a id="configs-reload-041"></a>**`configs` reload (0.4.1).** A config tree's server may read its
 files only when signalled. Before 0.4.1 the reverse proxy's config deployed and passed its probe

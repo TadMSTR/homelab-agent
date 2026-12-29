@@ -5,6 +5,7 @@ script fits, and an LLM only for the judgment that is left.**
 
 | Layer | What | When | Cost |
 |---|---|---|---|
+| **kb-index** | `kb-index.py heal`, which regenerates the machine-written blocks of registered index files | daily 06:00 | no tokens |
 | **kb-lint** | `kb-lint.py`, a deterministic checker driven by a rule file | daily 06:10 (`--full`) and on every push to the knowledge-base and runbooks repos (`--static`) | no tokens |
 | **doc-health** | a headless Claude (Opus) session | weekly, Sundays 23:00 | one LLM run |
 
@@ -28,7 +29,7 @@ and does only what needs reading comprehension.
 | S4 | No duplicate key rows in a table the rule file reads | static |
 | S5 | Ticket references follow the `#N (id M)` rule (reuses `ticket-ref-lint.py`) | static |
 | S6 | Public repos: no internal IPs or private domains (regex), no secrets (gitleaks, redacted) | static |
-| S8 | This repo's `index.md` lists every component doc, and every path it names exists | static |
+| S8 | Index registry: this repo's `index.md` lists every component doc and every path it names exists; each registered index has its frontmatter, no stale generated block, no hand-written counts and no retired vocabulary (consumers and unregistered indexes on `--full` only) | static |
 | C1 | Every doc matches a class in the rule file | static |
 | H1 | PM2 tables match `pm2 jlist` (both directions) | full |
 | H2 | The cron table matches the crontab's `hc-run.sh` slugs (both directions) | full |
@@ -87,6 +88,35 @@ Alerts:
 These sit alongside the Healthchecks cron-liveness check, which only sees that the job
 exited. Findings never alert: they are documentation debt for the writer.
 
+## kb-index and the index standard
+
+Index files (`index.md` and similar) are navigation that agents, skills and outside readers
+follow, and they drifted in ways a path check can't see: hand-written doc counts that no
+longer matched, tables copied by hand from the frontmatter of the files they list, and retired
+names. The **index standard** (in the templates repo's repo-scaffolding docs, vikunja#1863)
+fixes the shape. A registered index declares in its frontmatter what kind it is (`generated`,
+`routing` or `registry`), its source of truth, its generator and its consumers. Generated text
+sits between `BEGIN GENERATED: kb-index` / `END GENERATED` markers, routing prose is never
+edited by a machine, and an index carries no hand-written counts. A public repo with a
+registered index also publishes a generated `llms.txt`; this repo's doc counts and `llms.txt`
+are generated this way.
+
+`kb-index.py` has two subcommands. `render <repo> --check|--write` renders each generated block
+from its declared source; `--check` reports a stale block and writes nothing. `heal` is the
+daily job (`kb-index-heal`, 06:00, ten minutes before kb-lint so kb-lint reports the healed
+state). It re-renders the generated blocks and pushes the result, but only for repos that
+kb-lint's rule file marks `auto_heal: true` and whose workspace policy allows a direct commit to
+main. A repo that runs from a deploy-only clone is healed in a scratch clone and pushed from there,
+never in the deploy checkout. Frontmatter is treated as agent-writable input: values are
+length-bounded and escaped, and a value that could open or close a marker is refused. Only
+exit 0 counts as success; stale blocks or findings (1), a skipped or failed push (1), a usage
+error or refusal (2) and a gap (3) all fail the Healthchecks check. kb-lint's S8
+check imports the same renderer, so a stale block is an S8 error whether or not the heal ran.
+
+kb-index-heal replaced `build-unblock-scan`, a job that had been scanning for a build-plan index
+that no longer existed and exiting 0 every run; its job is done elsewhere, and it was retired in
+the same build.
+
 ## doc-health
 
 - **Script:** `~/.claude/scripts/doc-health.sh` (cron, Sundays 23:00, wrapped in `hc-run.sh`)
@@ -133,6 +163,9 @@ Writer work goes through the task queue (`task_type: docs`). Nothing is auto-com
 # Lint one repo the way CI does
 ~/scripts/kb-lint.py --static --repo <checkout> --kind knowledge-base --format text
 
+# Is any generated index block stale? (writes nothing)
+python3 ~/scripts/kb-index.py render <repo> --check
+
 # Last daily result
 python3 -m json.tool ~/.claude/memory/shared/kb-lint/latest.json | head -40
 
@@ -143,5 +176,5 @@ head -20 ~/.claude/memory/shared/doc-health-report.md
 
 ## Related Docs
 
-- [healthchecks](../observability/healthchecks.md): cron liveness for both jobs
+- [healthchecks](../observability/healthchecks.md): cron liveness for all three jobs
 - system-agents: agents that act on doc-health findings

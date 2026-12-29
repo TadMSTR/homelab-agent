@@ -1,6 +1,6 @@
 # code-review baseline
 
-**Last updated: 2026-12-14 (code-review-sweep 0.4.0)**
+**Last updated: 2026-12-28 (code-review-sweep 0.6.0)**
 
 Every piece of self-authored code running on the host gets one review at the current bar,
 then further reviews when something changes. Most of that code shipped under audits run by an
@@ -12,7 +12,8 @@ at a time, at night. The baseline programme built this in parts:
 | p1 | The `security-code-review` skill: how one unit is reviewed and what a finding looks like | security agent session |
 | p2a | Inventory of review units, and the night scheduler that feeds them to security | `code-review-sweep` cron + morning dead-man |
 | p2b | Findings ledger, weekly digest, auto-prober, and security filing its own tickets | `code-review-ledger` crons |
-| re-review on deploy | A unit whose deployed code changed gets reviewed again | `code-review-sweep` 0.4.0 |
+| re-review on deploy | A unit whose deployed code changed gets reviewed again | `code-review-sweep` (since 0.4.0) |
+| fixcheck run-now | Review the fixcheck lane outside the night and get a verdict the same day | `code-review-sweep --fixcheck-only` (since 0.6.0) |
 
 The design follows the same rule as [doc-health](doc-health.md): scripts do the bookkeeping
 (what to review, in what order, what was found before, what is new), and the model does only
@@ -35,7 +36,7 @@ liveness:
   `~/.claude/comms/artifacts/code-review/`.
 - **Logs:** `~/.pm2/logs/code-review-sweep-{out,error}.log` and
   `~/.pm2/logs/code-review-ledger-{out,error}.log`.
-- **Versions:** `code-review-sweep` 0.4.0, `code-review-ledger` 0.2.0.
+- **Versions:** `code-review-sweep` 0.6.0, `code-review-ledger` 0.2.0.
 
 ## The review: `security-code-review`
 
@@ -107,7 +108,8 @@ exact shape the skill validates.
   then tier 1 pass 1, tier 1 pass 2, tier 2, tier 3. Only enabled tiers run.
 - **One unit at a time.** The dispatcher runs one security session at a time, so the sweep
   submits, waits for the task to finish, then submits the next.
-- **It stops or yields** at 8 units a night (`--max-units`), at 06:00 (`--stop-at`), during a
+- **It stops or yields** at its unit cap (`--max-units`, default 8; see the crontab override
+  under [Configuration](#configuration)), at 06:00 (`--stop-at`), during a
   quiet window around the nightly container backup (a security session can lose its MCP
   connections when containers are recreated), and while any security task that isn't a
   code-review task is open. Build audits outrank the sweep.
@@ -136,9 +138,28 @@ when:
 The old run moves into the unit's `rereviewed` history (last 10 kept), and the new request is
 named `crb-<repo>-<unit>-rr-<ref8>`. A pending pass 2 waits for the re-review and then reviews
 the new commit, never the old one. Re-reviews count inside the nightly cap (`--max-rereviews`,
-default 3), and units with an open code-review ticket go first. If the diff can't be read
+default 3, overridden by the crontab; see [Configuration](#configuration)), and units with an open code-review ticket go first. If the diff can't be read
 safely, or the old commit is missing, that unit is a named gap, never a trigger. Rolling
 re-review by age is later work in the programme.
+
+### Run now: `--fixcheck-only` (0.6.0)
+
+Fixcheck-lane units are otherwise queued only by the 01:00 night, and their verdicts come only
+from the 09:35 ingest, so a fix could wait a day or more for its verdict. `code-review-sweep.py
+--fixcheck-only [--repo R ...] [--max-items N] [--stop-at HH:MM] [--no-submit] [--no-evaluate]`
+runs the lane on demand:
+
+- **Lane items only:** no fix-verify entries, re-reviews or tier units. `--max-units`,
+  `--max-rereviews`, `--check-ran` and `--check-identity` are refused with it (exit 2).
+- **Its own record** in `sweep-state.json`, separate from the nights, so `--check-ran` is
+  unaffected.
+- **Out of the night's way:** it takes the nightly lock (exit 5 if held), stops by 00:35 by
+  default, and refuses a start or `--stop-at` inside the night's window. The quiet window still
+  applies, and an open non-code-review security task still outranks it.
+- **Evaluates at the end:** unless `--no-evaluate` or `--no-submit`, it runs the ledger's fixcheck
+  evaluation, so a READY verdict (and the [dispatcher's fixcheck launch](../agent/task-dispatcher.md#fixcheck-launches))
+  can follow the same day. A failed evaluation is exit 3.
+- `--no-submit` previews the lane and writes nothing.
 
 ### Dead-man: `--check-ran`
 
@@ -274,7 +295,7 @@ The first scheduled run was on 2026-12-20. It copied 47 clones, the checker exit
 |---|---|
 | Units, tiers, exclusions, `enabled_tiers` | `config/code-review-units.yml` in the scripts repo (reviewed, repo-tracked) |
 | Fingerprint links | `config/code-review-links.yml` in the scripts repo (reviewed, repo-tracked; never written from agent comms) |
-| Sweep limits | `--max-units` (8), `--max-rereviews` (3), `--stop-at` (06:00), `--quiet` window; defaults unless the crontab line overrides them |
+| Sweep limits | `--max-units` (8), `--max-rereviews` (3), `--stop-at` (06:00), `--quiet` window; defaults unless the crontab line overrides them. The nightly crontab line currently overrides the caps: 16 units and 4 re-reviews a night through 2027-01-03, then 6 units and 2 re-reviews |
 | Runtime state | `~/.claude/comms/artifacts/code-review/`: `units.json`, `sweep-state.json`, `findings/`, `maps/`, `ledger/`, `digests/`, `tickets/` |
 | Skill | `security-code-review` (with `emit.py`), security agent only |
 
@@ -309,6 +330,9 @@ digest.
 ```bash
 # What would tonight's sweep submit? (dry run; saves no state, moves nothing)
 python3 ~/scripts/code-review-sweep.py --no-submit
+
+# What would a fixcheck run-now submit? (preview; writes nothing)
+python3 ~/scripts/code-review-sweep.py --fixcheck-only --no-submit
 
 # Did last night run? Is the task-queue identity working?
 python3 ~/scripts/code-review-sweep.py --check-ran

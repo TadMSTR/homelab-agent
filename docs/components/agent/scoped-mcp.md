@@ -15,7 +15,7 @@ does not attempt to enumerate every instance name. PM2 instances follow the conv
 pm2 list | grep scoped-mcp
 ```
 
-- **Package:** `scoped-mcp` v1.25.0 (installed at `/opt/venvs/scoped-mcp/`)
+- **Package:** `scoped-mcp` v1.29.0 (installed at `/opt/venvs/scoped-mcp/`)
 - **Venv:** `/opt/venvs/scoped-mcp/` (root-owned; see [Installation](#installation))
 - **Manifests:** `/etc/forge/manifests/<agent>-agent.yml` (root-owned, published from `origin/main` — see below)
 - **Transport:** stdio (launched by Claude Code settings.json)
@@ -44,8 +44,8 @@ To see what is running, read the stamp:
 cat /opt/venvs/scoped-mcp/.forge-deploy.json
 ```
 
-As of 2026-12-21 it records 1.25.0 at commit `ef57520`, deployed 2026-12-19 by the root install
-script.
+As of 2026-12-28 the live release is 1.29.0 (commit `a91a667`, tag v1.29.0), deployed
+2026-12-28.
 
 **Recent releases.** 1.23.0 (2026-12-13) hardened the `mcp_proxy` request path: an upstream
 schema's remote `$ref` is never fetched, status and span text is screened for secrets, cancelled
@@ -59,7 +59,16 @@ blobs are scanned unless their type is known binary (image, audio, video, font, 
 `application/octet-stream` is scanned), more credential key names are redacted (names ending
 `Authorization` or `Cookie`, plus `auth`, `cookies`, `credential`, `credentials`), and
 `scoped-mcp-approve` keeps every scalar under a secret-looking key hidden unless its own key is a
-short, plain role/type/scheme/mode/username/user value. See the project CHANGELOG for detail.
+short, plain role/type/scheme/mode/username/user value. 1.26.0 to 1.28.0 (2026-12-25 and 26)
+were the later parts of the same hardening programme: session attribution is bound to the task
+dispatcher's launch record (its run id), startup and Vault token renewal were fixed, audit
+redaction and `mcp_proxy` header validation were widened, and the built-in modules got bounds
+and credential fixes. 1.29.0 (2026-12-28) closed what that series left open: the secrets file is
+read with no YAML typing, so each value stays the text written; an empty or null value counts as
+missing, and a YAML merge key (`<<`) is refused at startup. More glued secret names are redacted
+(`authtoken`, `apitoken`, `clientsecret` and similar). The HITL approver now hides values only by
+credential or key-material name, so the operator sees more of what they sign. A module whose
+startup fails no longer keeps a live instance. See the project CHANGELOG for detail.
 
 ## Agent File Layout
 
