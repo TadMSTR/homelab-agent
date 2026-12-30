@@ -8,11 +8,14 @@ plus lifecycle tools.
 grant record for this server was removed with it. The service crash-looped after that cleanup
 and was disabled on 2026-11-15 (vikunja#1517). It was retired on 2026-12-10, in part 6a of the
 `deploy-standard-2026-11` programme: its systemd unit, its venv and its deploy descriptor were
-removed, and its row left the [venv-deploy](../venv-deploy.md) registry. Nothing runs or
-listens for it, and no agent holds a grant to it.
+removed, and its row left the [venv-deploy](../venv-deploy.md) registry. Its service is gone:
+nothing runs or listens for it, and no agent holds a grant to it. Its repository is archived.
 
-**Last version: v0.2.0.** Source is a private repo — link to it as private, not a public GitHub
-URL, when cross-referencing from elsewhere.
+**What replaced it:** config changes ship as a reviewed PR followed by an operator-run
+deploy.
+
+**Last version: v0.2.0.** Source is a private repo, now archived — link to it as private, not
+a public GitHub URL, when cross-referencing from elsewhere.
 
 The rest of this doc is kept as a design record: the closed-vocabulary pattern is the part
 worth reusing. Read it in the past tense.
@@ -174,7 +177,7 @@ that test is what makes any diff this server produces provably just the intended
 
 ## Related docs
 
-- [steward.md](steward.md) — the agent this server exists to serve; the design rationale
+- [steward.md](steward.md) — the agent this server existed to serve (also retired); the design rationale
   for the two-layer safety model (closed vocabulary here, hardcoded invariants in the
   applier) lives there
 - [scoped-mcp.md](scoped-mcp.md) — the manifest format this service renders into

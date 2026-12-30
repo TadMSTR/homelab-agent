@@ -12,9 +12,11 @@ This repo has two audiences: humans learning to build a similar platform, and AI
 ## Resident Agents
 
 Nine agents run as scoped Claude Code projects on forge, each behind its own
-`scoped-mcp-*` PM2 process. A former tenth agent, `steward`, ran separately under systemd
-and was retired in September 2026; its row is kept below for history — see
-[`docs/components/agent/steward.md`](docs/components/agent/steward.md).
+`scoped-mcp-*` PM2 process. A former agent, `steward`, ran separately under systemd; it was
+taken out of service in September 2026, decommissioned on 2026-11-13 and is now fully
+removed. Its row is kept below for history only — see
+[`docs/components/agent/steward.md`](docs/components/agent/steward.md). Config changes it
+used to propose now ship as a reviewed PR followed by an operator-run deploy.
 
 | Agent | Role | Matrix Room | Key Tools |
 |-------|------|-------------|-----------|
@@ -27,7 +29,7 @@ and was retired in September 2026; its row is kept below for history — see
 | `jobsearch` | Personal job-search tooling — find/rank/assess/track openings. Not a build agent; no task-queue work, no commits | its own room | system-ops |
 | `memory-sync` | Memory lifecycle — promote session notes to working tier, distill to permanent records, expire stale entries | its own room | system-ops, matrix-mcp |
 | `fleet` | Operations on homelab hosts other than forge (argus first, then atlas and unraid) — compose stacks, DNS (Technitium), monitoring (Gatus), host health. Reaches hosts only through approval-gated `system-ops-<host>` modules; repo write limited to `host-<name>/stacks` on Gitea | `#agents:` (no dedicated room) | system-ops-\<host\>, dockhand-mcp, githost-mcp, task-queue-mcp, vikunja-mcp |
-| `steward` (retired 2026-09) | Formerly the sole proposer of changes to forge's root-owned config surface (`/etc/forge/manifests/*.yml`, `workspace-policy.yml`) — proposes only, never applies | its own room | githost-mcp-steward, forge-config-mcp |
+| `steward` (**retired**, removed) | Formerly the sole proposer of changes to forge's root-owned config surface (`/etc/forge/manifests/*.yml`, `workspace-policy.yml`) — proposed only, never applied | — (retired) | formerly githost-mcp-steward, forge-config-mcp (both gone) |
 
 ## scoped-mcp Architecture
 
@@ -61,11 +63,12 @@ Sanitized manifest examples are in [`manifests/`](manifests/). The full manifest
   a separate out-of-band CLI approval step. See
   [`docs/components/agent/scoped-mcp.md`](docs/components/agent/scoped-mcp.md) for the
   gate mechanics.
-- **githost-mcp per-agent launchers (v0.5.0):** each of the six agent manifests
-  (developer, sysadmin, research, security, writer, steward) launches its own
+- **githost-mcp per-agent launchers (v0.5.0):** each of the five agent manifests
+  (developer, sysadmin, research, security, writer) launches its own
   githost-mcp process via a dedicated per-agent launcher script and env file, rather
   than sharing one process — giving each agent its own `ALLOWED_REPO_ROOTS` scope and
-  clean per-agent attribution in the audit log. See
+  clean per-agent attribution in the audit log. At v0.5.0 there were six: the sixth,
+  steward's, was removed when steward was decommissioned. See
   [`docs/components/mcp-servers/githost-mcp.md`](docs/components/mcp-servers/githost-mcp.md).
 
 ## Key Docs

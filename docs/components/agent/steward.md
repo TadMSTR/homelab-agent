@@ -1,4 +1,4 @@
-# steward (retired; decommissioned 2026-11-13)
+# steward (retired 2026-11-13)
 
 steward was the sole **proposer** of changes to forge's root-owned agent-config surface —
 the per-agent capability manifests and the central workspace-access policy. It applied
@@ -6,14 +6,19 @@ nothing.
 
 ## Retirement
 
+**steward is fully retired and removed.** Nothing of it runs, and no agent takes its place.
+
 steward was taken out of service in 2026-09, and config changes stopped routing through a
-proposer agent. It was fully decommissioned on 2026-11-13: its capability manifest, its
+proposer agent. It was decommissioned on 2026-11-13: its capability manifest, its
 `scoped-mcp-steward` tool-broker unit and its forge-config-mcp grant record were removed, its
-read-write deploy key was deleted, and the broker's port is free. Its
-[forge-config-mcp](forge-config-mcp.md) service was disabled on 2026-11-15; whether that
-server is removed or kept is still to be decided. Some leftovers of the dedicated OS identity
-(the system user, a launcher script, a sudoers rule) are still on the host, and their removal
-is tracked in vikunja#1104.
+read-write deploy key was deleted, and the broker's port is free. The leftovers of its
+dedicated OS identity have since gone too: its launcher script, its sudo rule and its
+service user are removed (vikunja#1104). Its config-proposal server,
+[forge-config-mcp](forge-config-mcp.md), was disabled on 2026-11-15 and retired on 2026-12-10; that
+server's repository is archived.
+
+**What replaced it:** config changes ship as a reviewed PR followed by an operator-run
+deploy.
 
 The rest of this doc is kept as a design record. The reasoning (why a config proposer
 should hold its own OS identity, why the applier's invariants must sit out of every
@@ -118,13 +123,8 @@ than merely asserted.
 There is nothing to operate. While steward ran, its tool broker and the config-authoring
 server were separate systemd units (`scoped-mcp-steward`, `forge-config-mcp`), restarted
 independently and only by the operator — steward had no restart-my-own-process tool,
-consistent with it holding no shell. The `scoped-mcp-steward` unit file is gone; to confirm
-the other is still off:
-
-```bash
-systemctl is-enabled forge-config-mcp   # disabled
-systemctl is-active forge-config-mcp    # inactive
-```
+consistent with it holding no shell. Both units are gone, along with steward's launcher,
+sudo rule and service user. See [Retirement](#retirement).
 
 ## scoped-mcp integration
 
@@ -139,7 +139,7 @@ kind. The only module that lets it act on the world is
 
 ## Related docs
 
-- [forge-config-mcp.md](forge-config-mcp.md) — the closed op vocabulary steward uses to
-  author every proposal
+- [forge-config-mcp.md](forge-config-mcp.md) — the closed op vocabulary steward used to
+  author every proposal (also retired)
 - [scoped-mcp.md](scoped-mcp.md) — the per-agent tool-proxy pattern steward's own instance
-  follows
+  followed
